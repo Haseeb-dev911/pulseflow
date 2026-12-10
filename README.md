@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # PulseFlow (`pulseflow-web`)
 
 PulseFlow is a hierarchical project, sprint, task, and time-management SaaS workspace inspired by ClickUp, built with Next.js App Router, TypeScript, Tailwind CSS v4, and Role-Based Access Control (RBAC).
@@ -109,3 +110,7 @@ pulseflow-web/
 | [COMPONENTS.md](PROJECT_DOCS/COMPONENTS.md) | UI primitives, providers, and feature component inventory |
 | [AI_CONTEXT.md](PROJECT_DOCS/AI_CONTEXT.md) | 14-section rapid context guide for future AI sessions |
 | [CHANGELOG.md](PROJECT_DOCS/CHANGELOG.md) | Chronological log of verified changes |
+=======
+# pulseflow
+A tool to manage your work.
+>>>>>>> 7f5f6a6dc350bcb92b836373bd7832b78d481696
