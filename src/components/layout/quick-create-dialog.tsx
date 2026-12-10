@@ -1,0 +1,672 @@
+"use client";
+
+import * as React from "react";
+import { Lock } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { getDevUsers } from "@/features/auth/services/auth-service";
+import { useAuthStore } from "@/features/auth/store/auth-store";
+import { ROLE_LABELS, usePermissionCheck } from "@/features/permissions";
+import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
+import type { TaskPriority, ViewType } from "@/types";
+import { cn } from "@/lib/utils";
+
+export type QuickCreateTab = "task" | "space" | "folder" | "list";
+
+export interface QuickCreateDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultTab?: QuickCreateTab;
+  defaultSpaceId?: string;
+  defaultListId?: string;
+}
+
+const ACCENT_COLORS = [
+  "#6366F1",
+  "#0EA5E9",
+  "#10B981",
+  "#F59E0B",
+  "#EC4899",
+  "#8B5CF6",
+] as const;
+
+export function QuickCreateDialog({
+  open,
+  onOpenChange,
+  defaultTab = "task",
+  defaultSpaceId,
+  defaultListId,
+}: QuickCreateDialogProps) {
+  const user = useAuthStore((state) => state.user);
+  const { role, can } = usePermissionCheck();
+
+  const activeWorkspaceId = useWorkspaceStore(
+    (state) => state.activeWorkspaceId
+  );
+  const allSpaces = useWorkspaceStore((state) => state.spaces);
+  const allFolders = useWorkspaceStore((state) => state.folders);
+  const allLists = useWorkspaceStore((state) => state.lists);
+  const spaces = React.useMemo(
+    () => allSpaces.filter((s) => !s.isArchived),
+    [allSpaces]
+  );
+  const folders = React.useMemo(
+    () => allFolders.filter((f) => !f.isArchived),
+    [allFolders]
+  );
+  const lists = React.useMemo(
+    () => allLists.filter((l) => !l.isArchived),
+    [allLists]
+  );
+  const members = useWorkspaceStore((state) => state.members);
+  const createTask = useWorkspaceStore((state) => state.createTask);
+  const createSpace = useWorkspaceStore((state) => state.createSpace);
+  const createFolder = useWorkspaceStore((state) => state.createFolder);
+  const createList = useWorkspaceStore((state) => state.createList);
+
+  const devUsers = React.useMemo(() => getDevUsers(), []);
+
+  const [tabOverride, setTabOverride] = React.useState<QuickCreateTab | null>(
+    null
+  );
+  const [submitting, setSubmitting] = React.useState(false);
+
+  // Task state
+  const [taskTitle, setTaskTitle] = React.useState("");
+  const [taskDescription, setTaskDescription] = React.useState("");
+  const [taskListOverride, setTaskListOverride] = React.useState<string>("");
+  const [taskPriority, setTaskPriority] = React.useState<TaskPriority>("NORMAL");
+  const [taskAssigneeId, setTaskAssigneeId] = React.useState<string>("unassigned");
+  const [taskDueDate, setTaskDueDate] = React.useState("");
+
+  // Space state
+  const [spaceName, setSpaceName] = React.useState("");
+  const [spaceDescription, setSpaceDescription] = React.useState("");
+  const [spaceColor, setSpaceColor] = React.useState<string>(ACCENT_COLORS[0]);
+  const [spacePrivate, setSpacePrivate] = React.useState(false);
+
+  // Folder state
+  const [folderSpaceOverride, setFolderSpaceOverride] = React.useState<string>("");
+  const [folderName, setFolderName] = React.useState("");
+  const [folderDescription, setFolderDescription] = React.useState("");
+
+  // List state
+  const [listSpaceOverride, setListSpaceOverride] = React.useState<string>("");
+  const [listFolderId, setListFolderId] = React.useState("none");
+  const [listName, setListName] = React.useState("");
+  const [listView, setListView] = React.useState<ViewType>("LIST");
+
+  const tab = tabOverride ?? defaultTab;
+  const taskListId = taskListOverride || defaultListId || lists[0]?.id || "";
+  const folderSpaceId =
+    folderSpaceOverride || defaultSpaceId || spaces[0]?.id || "";
+  const listSpaceId =
+    listSpaceOverride || defaultSpaceId || spaces[0]?.id || "";
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        setTabOverride(null);
+        setTaskListOverride("");
+        setFolderSpaceOverride("");
+        setListSpaceOverride("");
+        setListFolderId("none");
+      }
+      onOpenChange(nextOpen);
+    },
+    [onOpenChange]
+  );
+
+  const workspaceUsers = React.useMemo(() => {
+    return members
+      .map((m) => devUsers.find((u) => u.id === m.userId))
+      .filter((u): u is NonNullable<typeof u> => Boolean(u));
+  }, [members, devUsers]);
+
+  const availableListFolders = React.useMemo(
+    () => folders.filter((f) => f.spaceId === listSpaceId),
+    [folders, listSpaceId]
+  );
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!can("task:create") || !activeWorkspaceId || !user) return;
+    const targetList = lists.find((l) => l.id === taskListId) ?? lists[0];
+    if (!targetList || !taskTitle.trim()) return;
+
+    setSubmitting(true);
+    try {
+      const created = await createTask(
+        {
+          workspaceId: activeWorkspaceId,
+          spaceId: targetList.spaceId,
+          folderId: targetList.folderId,
+          listId: targetList.id,
+          title: taskTitle.trim(),
+          description: taskDescription.trim() || undefined,
+          priority: taskPriority,
+          assigneeIds:
+            taskAssigneeId && taskAssigneeId !== "unassigned"
+              ? [taskAssigneeId]
+              : [],
+          dueDate: taskDueDate
+            ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
+            : undefined,
+        },
+        user.id
+      );
+      toast.success(`Created ${created.key}: ${created.title}`);
+      setTaskTitle("");
+      setTaskDescription("");
+      setTaskDueDate("");
+      handleOpenChange(false);
+    } catch {
+      toast.error("Failed to create task.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateSpace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!can("space:create") || !activeWorkspaceId || !user || !spaceName.trim())
+      return;
+
+    setSubmitting(true);
+    try {
+      const created = await createSpace(
+        {
+          workspaceId: activeWorkspaceId,
+          name: spaceName.trim(),
+          description: spaceDescription.trim() || undefined,
+          color: spaceColor,
+          isPrivate: spacePrivate,
+          defaultView: "LIST",
+        },
+        user.id
+      );
+      toast.success(`Created space "${created.name}"`);
+      setSpaceName("");
+      setSpaceDescription("");
+      setSpacePrivate(false);
+      handleOpenChange(false);
+    } catch {
+      toast.error("Failed to create space.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !can("folder:create") ||
+      !activeWorkspaceId ||
+      !user ||
+      !folderSpaceId ||
+      !folderName.trim()
+    )
+      return;
+
+    setSubmitting(true);
+    try {
+      const created = await createFolder(
+        {
+          workspaceId: activeWorkspaceId,
+          spaceId: folderSpaceId,
+          name: folderName.trim(),
+          description: folderDescription.trim() || undefined,
+        },
+        user.id
+      );
+      toast.success(`Created folder "${created.name}"`);
+      setFolderName("");
+      setFolderDescription("");
+      handleOpenChange(false);
+    } catch {
+      toast.error("Failed to create folder.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateList = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !can("list:create") ||
+      !activeWorkspaceId ||
+      !user ||
+      !listSpaceId ||
+      !listName.trim()
+    )
+      return;
+
+    setSubmitting(true);
+    try {
+      const created = await createList(
+        {
+          workspaceId: activeWorkspaceId,
+          spaceId: listSpaceId,
+          folderId: listFolderId !== "none" ? listFolderId : undefined,
+          name: listName.trim(),
+          defaultView: listView,
+        },
+        user.id
+      );
+      toast.success(`Created list "${created.name}"`);
+      setListName("");
+      handleOpenChange(false);
+    } catch {
+      toast.error("Failed to create list.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const renderPermissionNotice = (requiredAction: string) => (
+    <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/50 p-3.5 text-xs text-muted-foreground">
+      <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div>
+        <p className="font-medium text-foreground">Permission restricted</p>
+        <p className="mt-0.5 leading-relaxed">
+          Your active role ({role ? ROLE_LABELS[role] : "Guest"}) cannot{" "}
+          {requiredAction}. Switch roles from the profile menu to test creation.
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Quick create</DialogTitle>
+          <DialogDescription>
+            Add a task, space, folder, or list to the active workspace.
+          </DialogDescription>
+        </DialogHeader>
+
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTabOverride(value as QuickCreateTab)}
+        >
+          <TabsList className="grid w-full grid-cols-4">
+            <TabsTrigger value="task">Task</TabsTrigger>
+            <TabsTrigger value="list">List</TabsTrigger>
+            <TabsTrigger value="folder">Folder</TabsTrigger>
+            <TabsTrigger value="space">Space</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="task" className="mt-4">
+            {!can("task:create") ? (
+              renderPermissionNotice("create tasks")
+            ) : (
+              <form onSubmit={handleCreateTask} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-task-title">Task title</Label>
+                  <Input
+                    id="qc-task-title"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder="e.g. Finalize API rate-limit alert rules"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Target list</Label>
+                    <Select value={taskListId} onValueChange={setTaskListOverride}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select list" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {lists.map((list) => {
+                          const sp = spaces.find((s) => s.id === list.spaceId);
+                          return (
+                            <SelectItem key={list.id} value={list.id}>
+                              {sp ? `${sp.name} / ` : ""}
+                              {list.name}
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Priority</Label>
+                    <Select
+                      value={taskPriority}
+                      onValueChange={(v) => setTaskPriority(v as TaskPriority)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="URGENT">Urgent</SelectItem>
+                        <SelectItem value="HIGH">High</SelectItem>
+                        <SelectItem value="NORMAL">Normal</SelectItem>
+                        <SelectItem value="LOW">Low</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Assignee</Label>
+                    <Select
+                      value={taskAssigneeId}
+                      onValueChange={setTaskAssigneeId}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned">Unassigned</SelectItem>
+                        {workspaceUsers.map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="qc-task-due">Due date</Label>
+                    <Input
+                      id="qc-task-due"
+                      type="date"
+                      value={taskDueDate}
+                      onChange={(e) => setTaskDueDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-task-desc">Notes</Label>
+                  <Input
+                    id="qc-task-desc"
+                    value={taskDescription}
+                    onChange={(e) => setTaskDescription(e.target.value)}
+                    placeholder="Optional acceptance criteria or context"
+                  />
+                </div>
+
+                <DialogFooter className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleOpenChange(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={!taskTitle.trim() || lists.length === 0 || submitting}
+                  >
+                    {submitting ? "Creating..." : "Create task"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </TabsContent>
+
+          <TabsContent value="list" className="mt-4">
+            {!can("list:create") ? (
+              renderPermissionNotice("create lists")
+            ) : (
+              <form onSubmit={handleCreateList} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-list-name">List name</Label>
+                  <Input
+                    id="qc-list-name"
+                    value={listName}
+                    onChange={(e) => setListName(e.target.value)}
+                    placeholder="e.g. Sprint 15 Backlog"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Space</Label>
+                    <Select
+                      value={listSpaceId}
+                      onValueChange={(value) => {
+                        setListSpaceOverride(value);
+                        setListFolderId("none");
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select space" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {spaces.map((space) => (
+                          <SelectItem key={space.id} value={space.id}>
+                            {space.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Folder (optional)</Label>
+                    <Select value={listFolderId} onValueChange={setListFolderId}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">
+                          Space root (no folder)
+                        </SelectItem>
+                        {availableListFolders.map((folder) => (
+                          <SelectItem key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Default view</Label>
+                  <Select
+                    value={listView}
+                    onValueChange={(v) => setListView(v as ViewType)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="LIST">List view</SelectItem>
+                      <SelectItem value="BOARD">Board view</SelectItem>
+                      <SelectItem value="CALENDAR">Calendar view</SelectItem>
+                      <SelectItem value="TABLE">Table view</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <DialogFooter className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleOpenChange(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={!listName.trim() || !listSpaceId || submitting}
+                  >
+                    {submitting ? "Creating..." : "Create list"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </TabsContent>
+
+          <TabsContent value="folder" className="mt-4">
+            {!can("folder:create") ? (
+              renderPermissionNotice("create folders")
+            ) : (
+              <form onSubmit={handleCreateFolder} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <Label>Parent space</Label>
+                  <Select value={folderSpaceId} onValueChange={setFolderSpaceOverride}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select space" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {spaces.map((space) => (
+                        <SelectItem key={space.id} value={space.id}>
+                          {space.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-folder-name">Folder name</Label>
+                  <Input
+                    id="qc-folder-name"
+                    value={folderName}
+                    onChange={(e) => setFolderName(e.target.value)}
+                    placeholder="e.g. Q1 Security Initiatives"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-folder-desc">Description</Label>
+                  <Input
+                    id="qc-folder-desc"
+                    value={folderDescription}
+                    onChange={(e) => setFolderDescription(e.target.value)}
+                    placeholder="Optional folder summary"
+                  />
+                </div>
+
+                <DialogFooter className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleOpenChange(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={!folderName.trim() || !folderSpaceId || submitting}
+                  >
+                    {submitting ? "Creating..." : "Create folder"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </TabsContent>
+
+          <TabsContent value="space" className="mt-4">
+            {!can("space:create") ? (
+              renderPermissionNotice("create spaces")
+            ) : (
+              <form onSubmit={handleCreateSpace} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-space-name">Space name</Label>
+                  <Input
+                    id="qc-space-name"
+                    value={spaceName}
+                    onChange={(e) => setSpaceName(e.target.value)}
+                    placeholder="e.g. Mobile Platform"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="qc-space-desc">Description</Label>
+                  <Input
+                    id="qc-space-desc"
+                    value={spaceDescription}
+                    onChange={(e) => setSpaceDescription(e.target.value)}
+                    placeholder="What work lives in this space?"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Space color</Label>
+                  <div className="flex items-center gap-2">
+                    {ACCENT_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        onClick={() => setSpaceColor(color)}
+                        aria-label={`Select space color ${color}`}
+                        className={cn(
+                          "size-6 rounded-md border transition-transform",
+                          spaceColor === color
+                            ? "scale-110 border-foreground ring-2 ring-ring/40"
+                            : "border-transparent opacity-80 hover:opacity-100"
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                  <Checkbox
+                    checked={spacePrivate}
+                    onCheckedChange={(checked) =>
+                      setSpacePrivate(Boolean(checked))
+                    }
+                  />
+                  <span>Make space private to invited members</span>
+                </label>
+
+                <DialogFooter className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleOpenChange(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={!spaceName.trim() || submitting}
+                  >
+                    {submitting ? "Creating..." : "Create space"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
+          </TabsContent>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
+  );
+}
