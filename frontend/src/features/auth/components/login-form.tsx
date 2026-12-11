@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, MailCheck } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -19,13 +19,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import {
   FieldError,
   FormErrorAlert,
   PasswordInput,
 } from "@/features/auth/components/auth-ui-primitives";
-import { DevUserSwitcher } from "@/features/auth/components/dev-user-switcher";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 
@@ -40,14 +38,44 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+function getSafeNextUrl(rawNext: string | null): string | null {
+  if (!rawNext) return null;
+  const trimmed = rawNext.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextParam = searchParams.get("next");
+  const reasonParam = searchParams.get("reason");
+
   const login = useAuthStore((s) => s.login);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
   const storeError = useAuthStore((s) => s.error);
   const clearError = useAuthStore((s) => s.clearError);
+  const sessionExpired = useAuthStore((s) => s.sessionExpired);
+  const clearSessionExpired = useAuthStore((s) => s.clearSessionExpired);
   const initializeWorkspaces = useWorkspaceStore((s) => s.initializeWorkspaces);
 
-  const [isGoogleLoading, setIsGoogleLoading] = React.useState(false);
+  const [bannerDismissed, setBannerDismissed] = React.useState(false);
+  const [wasSessionExpired] = React.useState(
+    () => reasonParam === "session_expired" || sessionExpired
+  );
+  const [unverifiedEmail, setUnverifiedEmail] = React.useState<string | null>(
+    null
+  );
+
+  const showSessionExpiredBanner =
+    !bannerDismissed &&
+    (wasSessionExpired || reasonParam === "session_expired" || sessionExpired);
 
   const {
     register,
@@ -67,195 +95,177 @@ export function LoginForm() {
     clearError();
   }, [clearError]);
 
+  React.useEffect(() => {
+    if (sessionExpired) {
+      clearSessionExpired();
+    }
+  }, [sessionExpired, clearSessionExpired]);
+
   async function onSubmit(values: LoginFormValues) {
     clearError();
+    clearSessionExpired();
+    setBannerDismissed(true);
+    setUnverifiedEmail(null);
+
     const result = await login({
       email: values.email,
       password: values.password,
     });
 
     if (!result.success || !result.user) {
+      if (result.code === "EMAIL_NOT_VERIFIED") {
+        setUnverifiedEmail(values.email.trim().toLowerCase());
+      }
       toast.error(result.error ?? "Unable to sign in.");
       return;
     }
 
     toast.success(`Welcome back, ${result.user.name}`);
+    await bootstrapSession(true);
     await initializeWorkspaces();
-    router.push(result.user.hasCompletedOnboarding ? "/home" : "/onboarding");
+
+    const safeNext = getSafeNextUrl(nextParam);
+    const fallbackRoute = result.user.hasCompletedOnboarding
+      ? "/home"
+      : "/onboarding";
+    router.push(safeNext ?? fallbackRoute);
   }
-
-  async function handleGoogleSignIn() {
-    clearError();
-    setIsGoogleLoading(true);
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 450));
-      const result = await login({
-        email: "maya.chen@pulseflow.dev",
-        password: "mock-google-sso-session",
-      });
-
-      if (!result.success || !result.user) {
-        toast.error(result.error ?? "Google sign-in failed.");
-        return;
-      }
-
-      toast.success("Signed in with Google (mock SSO)", {
-        description: `Session active for ${result.user.email}`,
-      });
-      await initializeWorkspaces();
-      router.push(result.user.hasCompletedOnboarding ? "/home" : "/onboarding");
-    } finally {
-      setIsGoogleLoading(false);
-    }
-  }
-
-  const busy = isSubmitting || isGoogleLoading;
 
   return (
-    <div className="space-y-4">
-      <Card className="shadow-xs">
-        <CardHeader className="space-y-1">
-          <CardTitle className="text-xl">Sign in to PulseFlow</CardTitle>
-          <CardDescription>
-            Enter your work email and password to open your workspace.
-          </CardDescription>
-        </CardHeader>
+    <Card className="shadow-xs">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-xl">Sign in to PulseFlow</CardTitle>
+        <CardDescription>
+          Enter your work email and password to open your workspace.
+        </CardDescription>
+      </CardHeader>
 
-        <CardContent className="space-y-4">
-          <FormErrorAlert message={storeError} />
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={busy}
-            onClick={() => void handleGoogleSignIn()}
+      <CardContent className="space-y-4">
+        {showSessionExpiredBanner && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200"
           >
-            {isGoogleLoading ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                className="size-4"
-              >
-                <path
-                  d="M21.8 12.23c0-.72-.06-1.41-.18-2.08H12v3.94h5.5a4.7 4.7 0 0 1-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.51Z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12 22c2.76 0 5.07-.91 6.76-2.46l-3.3-2.56c-.91.61-2.08.98-3.46.98-2.66 0-4.92-1.8-5.72-4.21H2.87v2.64A10 10 0 0 0 12 22Z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M6.28 13.75A6.01 6.01 0 0 1 5.96 12c0-.61.11-1.2.32-1.75V7.61H2.87A10 10 0 0 0 2 12c0 1.61.39 3.14 1.07 4.39l3.21-2.64Z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12 6.04c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.06 2.98 14.75 2 12 2A10 10 0 0 0 2.87 7.61l3.41 2.64c.8-2.41 3.06-4.21 5.72-4.21Z"
-                  fill="#EA4335"
-                />
-              </svg>
-            )}
-            <span>
-              {isGoogleLoading ? "Connecting Google..." : "Continue with Google"}
-            </span>
-          </Button>
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <div className="space-y-0.5 leading-snug">
+              <p className="font-medium">Session expired</p>
+              <p className="text-amber-700/90 dark:text-amber-300/90">
+                Your session timed out for security. Please sign in again to
+                continue.
+              </p>
+            </div>
+          </div>
+        )}
 
-          <div className="relative flex items-center py-0.5">
-            <Separator className="flex-1" />
-            <span className="px-2.5 text-xs text-muted-foreground">
-              or continue with email
-            </span>
-            <Separator className="flex-1" />
+        <FormErrorAlert message={storeError} />
+
+        {unverifiedEmail && (
+          <div className="flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary/5 p-3 text-xs">
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <MailCheck className="size-4 text-primary" />
+              <span>Email verification required</span>
+            </div>
+            <p className="text-muted-foreground">
+              Verify{" "}
+              <span className="font-medium text-foreground">
+                {unverifiedEmail}
+              </span>{" "}
+              before signing in.
+            </p>
+            <Button asChild variant="outline" size="sm" className="w-fit">
+              <Link
+                href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+              >
+                Verify email now
+              </Link>
+            </Button>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          noValidate
+          className="space-y-4"
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="login-email">Work email</Label>
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              placeholder="name@company.com"
+              aria-invalid={Boolean(errors.email)}
+              disabled={isSubmitting}
+              {...register("email", {
+                onChange: () => {
+                  if (storeError) clearError();
+                  if (unverifiedEmail) setUnverifiedEmail(null);
+                },
+              })}
+            />
+            <FieldError message={errors.email?.message} />
           </div>
 
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            noValidate
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="login-email">Work email</Label>
-              <Input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                placeholder="name@company.com"
-                aria-invalid={Boolean(errors.email)}
-                disabled={busy}
-                {...register("email", {
-                  onChange: () => storeError && clearError(),
-                })}
-              />
-              <FieldError message={errors.email?.message} />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="login-password">Password</Label>
-                <Link
-                  href="/forgot-password"
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <PasswordInput
-                id="login-password"
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                aria-invalid={Boolean(errors.password)}
-                disabled={busy}
-                {...register("password", {
-                  onChange: () => storeError && clearError(),
-                })}
-              />
-              <FieldError message={errors.password?.message} />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Controller
-                control={control}
-                name="rememberMe"
-                render={({ field }) => (
-                  <Checkbox
-                    id="login-remember"
-                    checked={field.value}
-                    onCheckedChange={(checked) =>
-                      field.onChange(checked === true)
-                    }
-                    disabled={busy}
-                  />
-                )}
-              />
-              <Label
-                htmlFor="login-remember"
-                className="cursor-pointer text-xs font-normal text-muted-foreground"
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="login-password">Password</Label>
+              <Link
+                href="/forgot-password"
+                className="text-xs font-medium text-primary hover:underline"
               >
-                Keep me signed in on this browser
-              </Label>
+                Forgot password?
+              </Link>
             </div>
+            <PasswordInput
+              id="login-password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              aria-invalid={Boolean(errors.password)}
+              disabled={isSubmitting}
+              {...register("password", {
+                onChange: () => storeError && clearError(),
+              })}
+            />
+            <FieldError message={errors.password?.message} />
+          </div>
 
-            <Button type="submit" className="w-full" disabled={busy}>
-              {isSubmitting && <Loader2 className="size-4 animate-spin" />}
-              <span>{isSubmitting ? "Signing in..." : "Sign in"}</span>
-            </Button>
-          </form>
-
-          <p className="text-center text-xs text-muted-foreground">
-            Don&apos;t have a workspace account?{" "}
-            <Link
-              href="/signup"
-              className="font-medium text-primary hover:underline"
+          <div className="flex items-center gap-2">
+            <Controller
+              control={control}
+              name="rememberMe"
+              render={({ field }) => (
+                <Checkbox
+                  id="login-remember"
+                  checked={field.value}
+                  onCheckedChange={(checked) => field.onChange(checked === true)}
+                  disabled={isSubmitting}
+                />
+              )}
+            />
+            <Label
+              htmlFor="login-remember"
+              className="cursor-pointer text-xs font-normal text-muted-foreground"
             >
-              Create an account
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+              Keep me signed in on this browser
+            </Label>
+          </div>
 
-      <DevUserSwitcher />
-    </div>
+          <Button type="submit" className="w-full" disabled={isSubmitting}>
+            {isSubmitting && <Loader2 className="size-4 animate-spin" />}
+            <span>{isSubmitting ? "Signing in..." : "Sign in"}</span>
+          </Button>
+        </form>
+
+        <p className="text-center text-xs text-muted-foreground">
+          Don&apos;t have a workspace account?{" "}
+          <Link
+            href="/signup"
+            className="font-medium text-primary hover:underline"
+          >
+            Create an account
+          </Link>
+        </p>
+      </CardContent>
+    </Card>
   );
 }

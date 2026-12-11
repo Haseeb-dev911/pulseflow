@@ -1,8 +1,8 @@
 # Progress Tracker — PulseFlow (`pulseflow-web`)
 
-**Last Updated:** 2026-12-10  
-**Current Milestone:** Phase 05 — Workspace Hierarchy Complete & Verified  
-**Next Milestone / Task:** Phase 06 — Task Management (Task Detail Drawer, Subtasks, Checklists, Dependencies, Comments, Bulk Actions)
+**Last Updated:** 2026-12-11  
+**Current Milestone:** Task Detail Modal, Dashboards Analytics, Persistent Timer & Account Profile Complete  
+**Next Milestone / Task:** Phase 07 — Full Multi-View Task Engines (Kanban Board, Calendar, Timeline) & Docs/Goals/Forms Editors
 
 ---
 
@@ -12,8 +12,9 @@
 | :--- | :--- | :--- |
 | **Milestone 1A–1F** | Scaffold, Design System, Core Data, RBAC, Auth & Onboarding, App Shell, Home, Module Shells, QA & Initial Docs | `DONE` |
 | **Phase 05 — Workspace Hierarchy** | Full CRUD + archive/restore for Workspaces, Spaces, Folders, direct/nested Lists; Public/Private controls; Space member management; Custom Statuses & Fields CRUD; sidebar `SpaceTree` sync; ADR-009 nav consolidation | `DONE` |
-| **Phase 06 — Task Management** | Task Detail Drawer, Subtasks, Checklists, Comments, Attachments, Dependencies, Inline Editing, Bulk Actions, Move across Lists/Spaces | `NEXT` |
-| **Phases 07–11 — Views, Time, Settings & Backend** | List/Board/Calendar + Advanced Views, Time Tracking, Settings, Docs/Goals/Forms/Whiteboards, Node.js + MongoDB API | `PLANNED` |
+| **Phase 05.5 — Real-Time Socket.IO, Inbox Chat, Task Estimates & Workload** | `socket.io-client` real-time sync (`SocketSyncProvider`), Inbox 1-on-1 member chat (`+` member picker + live typing/messages), optional task time estimate in `QuickCreateDialog`, assignee-only Start Timer across `/my-tasks`, `/spaces`, and `/time-tracking`, Team Workload tab (`time:view_all`), and friendly API error sanitization | `DONE` |
+| **Phase 06 — Task Management, Dashboards & Account UX** | `TaskDetailDialog` (status, priority, assignees, estimate, subtasks, comments, assignee timer), My Tasks (`Assigned to Me` + `Created by Me`), interactive `/dashboards` analytics + custom widget boards, persistent DB timer + tab-close save, top-right Profile & Password editor, hidden unauthorized buttons, and production copy cleanup | `DONE` |
+| **Phases 07–11 — Views, Docs/Goals/Forms & Whiteboards** | Kanban/Calendar/Timeline task views and rich editors for Docs, Goals, Forms, Whiteboards | `NEXT` |
 
 ---
 
@@ -53,3 +54,5 @@
 | 2026-12-10 | Pre-fix Milestone 1 probe | `npx next build --webpack` + live HTTP `next start` probe | Passed (`20/20` routes HTTP `200`; default Turbopack build hit `EACCES` before `forceWorkerThreads` fix) |
 | 2026-12-10 | Final Milestone 1 verification (post-fixes) | `npm run typecheck`, `npm run lint`, `npm run build` | All 3 passed with exit `0`; `next build` (Turbopack) compiled in `918ms` and prerendered `23/23` static pages. Note: post-edit live HTTP `next start` probe was not re-run due to unsandboxed prompt timeout. |
 | 2026-12-10 | Phase 05 Workspace Hierarchy verification | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`, 0 errors/0 warnings), and `next build` (exit `0`, `23/23` static pages prerendered in `1251ms`) all passed. |
+| 2026-12-11 | Real-Time Socket.IO, Inbox Chat, My Tasks Timer & Team Workload | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`), and `next build` (exit `0`, `28/28` static pages prerendered) all passed. |
+| 2026-12-11 | Task Detail Modal, Dashboards Analytics, Persistent Timer, Profile/Password & Console Logging | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`), and `next build` verified cleanly across backend and frontend. |

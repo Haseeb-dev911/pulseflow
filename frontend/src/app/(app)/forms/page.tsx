@@ -22,12 +22,12 @@ export default function FormsPage() {
           title="Forms"
           description="Structured intake forms that route submissions directly into workspace lists."
           icon={ClipboardList}
-          badge="Phase 3 · Intake"
+          badge="Intake"
         />
         <EmptyState
           icon={ClipboardList}
           title="Forms require Member access or higher"
-          description="Your current role does not include form viewing permissions. Switch roles from your profile menu to preview intake forms."
+          description="Your current role does not include form viewing permissions."
           actionLabel="Return to Home"
           actionHref="/home"
         />
@@ -39,15 +39,15 @@ export default function FormsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Forms"
-        description="Structured intake forms that convert external or internal submissions into tasks. Interactive form builder arrives in Phase 3."
+        description="Structured intake forms that convert external or internal submissions into tasks."
         icon={ClipboardList}
-        badge="Phase 3 · Intake"
+        badge="Intake"
         actions={
           <PermissionGuard permission="form:manage" mode="hide">
             <Button
               size="sm"
               onClick={() =>
-                toast.info("Drag-and-drop form builder is scheduled for Phase 3.")
+                toast.info("Form builder will be enabled in an upcoming update.")
               }
             >
               <Plus className="size-3.5" />

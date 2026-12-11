@@ -15,8 +15,10 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
+  Play,
   Plus,
   Search,
+  Square,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -37,9 +39,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getDevUsers } from "@/features/auth/services/auth-service";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { PermissionGuard, usePermission } from "@/features/permissions";
+import { TaskDetailDialog } from "@/features/tasks/components/task-detail-dialog";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { Folder, List, Space } from "@/types";
@@ -76,6 +78,10 @@ export function HierarchyWorkspace() {
   const lists = useWorkspaceStore((state) => state.lists);
   const tasks = useWorkspaceStore((state) => state.tasks);
   const statuses = useWorkspaceStore((state) => state.statuses);
+  const members = useWorkspaceStore((state) => state.members);
+  const activeTimer = useWorkspaceStore((state) => state.activeTimer);
+  const startTimer = useWorkspaceStore((state) => state.startTimer);
+  const stopTimer = useWorkspaceStore((state) => state.stopTimer);
 
   const deleteWorkspace = useWorkspaceStore((state) => state.deleteWorkspace);
   const archiveSpace = useWorkspaceStore((state) => state.archiveSpace);
@@ -100,8 +106,7 @@ export function HierarchyWorkspace() {
   const canCreateList = usePermission("list:create");
   const canUpdateList = usePermission("list:update");
   const canDeleteList = usePermission("list:delete");
-
-  const devUsers = React.useMemo(() => getDevUsers(), []);
+  const canTrackTime = usePermission("time:track");
 
   const [hierarchySearch, setHierarchySearch] = React.useState("");
   const [activeTab, setActiveTab] = React.useState("structure");
@@ -124,6 +129,9 @@ export function HierarchyWorkspace() {
     defaultFolderId?: string;
   }>({ open: false, list: null });
   const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget>(null);
+  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(
+    null
+  );
 
   const activeWorkspace = React.useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
@@ -867,7 +875,9 @@ export function HierarchyWorkspace() {
 
                   <div className="flex items-center -space-x-1.5">
                     {selectedSpace.memberIds.slice(0, 5).map((uid) => {
-                      const member = devUsers.find((u) => u.id === uid);
+                      const member = members.find(
+                        (m) => m.userId === uid
+                      )?.user;
                       if (!member) return null;
                       return (
                         <Avatar
@@ -1218,7 +1228,7 @@ export function HierarchyWorkspace() {
                         Tasks in {selectedList ? selectedList.name : selectedSpace.name} ({visibleTasks.length})
                       </h3>
                       <span className="text-[11px] text-muted-foreground">
-                        Full task views &amp; drawer arrive in Phases 06–07
+                        Click any task to open details
                       </span>
                     </div>
                     {visibleTasks.length === 0 ? (
@@ -1227,24 +1237,78 @@ export function HierarchyWorkspace() {
                       </p>
                     ) : (
                       <div className="divide-y divide-border">
-                        {visibleTasks.slice(0, 8).map((task) => {
+                        {visibleTasks.slice(0, 15).map((task) => {
                           const status = statuses.find(
                             (s) => s.id === task.statusId
                           );
+                          const isAssignedToMe = Boolean(
+                            user && task.assigneeIds.includes(user.id)
+                          );
+                          const isRunningThisTask =
+                            activeTimer?.taskId === task.id;
+                          const assignees = Array.from(
+                            new Set(task.assigneeIds)
+                          )
+                            .map((id) => members.find((m) => m.userId === id)?.user)
+                            .filter((u): u is NonNullable<typeof u> => Boolean(u));
+
                           return (
                             <div
                               key={task.id}
-                              className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                              onClick={() => setSelectedTaskId(task.id)}
+                              className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 transition-colors hover:bg-muted/40"
                             >
                               <div className="flex min-w-0 items-center gap-2.5">
-                                <span className="font-mono text-[11px] text-muted-foreground">
-                                  {task.key}
-                                </span>
                                 <span className="truncate text-xs font-medium text-foreground">
                                   {task.title}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div
+                                className="flex flex-wrap items-center gap-2"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {assignees.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {assignees.slice(0, 2).map((assignee) => (
+                                      <Badge
+                                        key={assignee.id}
+                                        variant="secondary"
+                                        className="gap-1 py-0.5 pl-1 pr-2 text-[10.5px]"
+                                      >
+                                        <Avatar className="size-4">
+                                          <AvatarFallback
+                                            className="text-[8px] font-semibold text-white"
+                                            style={{
+                                              backgroundColor:
+                                                assignee.avatarColor ?? "#6366F1",
+                                            }}
+                                          >
+                                            {assignee.initials}
+                                          </AvatarFallback>
+                                        </Avatar>
+                                        <span>{assignee.name}</span>
+                                      </Badge>
+                                    ))}
+                                    {assignees.length > 2 && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px]"
+                                      >
+                                        +{assignees.length - 2}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
+                                {task.estimatedMinutes !== undefined &&
+                                  task.estimatedMinutes > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="font-mono text-[10px] text-muted-foreground"
+                                    >
+                                      Est {Math.floor(task.estimatedMinutes / 60)}h{" "}
+                                      {task.estimatedMinutes % 60}m
+                                    </Badge>
+                                  )}
                                 {status && (
                                   <Badge
                                     variant="outline"
@@ -1263,6 +1327,59 @@ export function HierarchyWorkspace() {
                                 >
                                   {task.priority}
                                 </Badge>
+                                {canTrackTime && isAssignedToMe && (
+                                  isRunningThisTask && activeTimer ? (
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="destructive"
+                                      onClick={async () => {
+                                        try {
+                                          await stopTimer(activeTimer.id);
+                                          toast.success("Timer stopped");
+                                        } catch (err) {
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Could not stop timer."
+                                          );
+                                        }
+                                      }}
+                                    >
+                                      <Square className="size-3" />
+                                      <span>Stop</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="outline"
+                                      disabled={Boolean(activeTimer)}
+                                      title={
+                                        activeTimer
+                                          ? "Stop your running timer first"
+                                          : "Start timer on your assigned task"
+                                      }
+                                      onClick={async () => {
+                                        try {
+                                          await startTimer({ taskId: task.id });
+                                          toast.success(
+                                            `Timer started for "${task.title}"`
+                                          );
+                                        } catch (err) {
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Could not start timer."
+                                          );
+                                        }
+                                      }}
+                                    >
+                                      <Play className="size-3" />
+                                      <span>Start timer</span>
+                                    </Button>
+                                  )
+                                )}
                               </div>
                             </div>
                           );
@@ -1506,6 +1623,14 @@ export function HierarchyWorkspace() {
         entityType={deleteTarget?.type ?? "list"}
         entityName={deleteTarget?.name ?? ""}
         onConfirm={handleConfirmDelete}
+      />
+
+      <TaskDetailDialog
+        taskId={selectedTaskId}
+        open={Boolean(selectedTaskId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTaskId(null);
+        }}
       />
     </div>
   );

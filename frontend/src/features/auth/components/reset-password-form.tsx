@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -16,7 +16,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FieldError,
@@ -27,7 +26,6 @@ import { useAuthStore } from "@/features/auth/store/auth-store";
 
 const resetPasswordSchema = z
   .object({
-    token: z.string().trim().min(4, "Enter the reset token from your link."),
     newPassword: z
       .string()
       .min(6, "New password must be at least 6 characters."),
@@ -43,7 +41,7 @@ type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
 export function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const tokenParam = searchParams.get("token") ?? "pf-reset-demo";
+  const tokenParam = searchParams.get("token")?.trim() ?? "";
   const emailParam = searchParams.get("email");
 
   const resetPassword = useAuthStore((s) => s.resetPassword);
@@ -59,7 +57,6 @@ export function ResetPasswordForm() {
   } = useForm<ResetPasswordValues>({
     resolver: zodResolver(resetPasswordSchema),
     defaultValues: {
-      token: tokenParam,
       newPassword: "",
       confirmPassword: "",
     },
@@ -70,9 +67,10 @@ export function ResetPasswordForm() {
   }, [clearError]);
 
   async function onSubmit(values: ResetPasswordValues) {
+    if (!tokenParam) return;
     clearError();
     const result = await resetPassword({
-      token: values.token,
+      token: tokenParam,
       newPassword: values.newPassword,
     });
 
@@ -85,6 +83,40 @@ export function ResetPasswordForm() {
     toast.success("Password updated", {
       description: "Sign in with your new credentials.",
     });
+  }
+
+  if (!tokenParam) {
+    return (
+      <Card className="shadow-xs">
+        <CardHeader className="space-y-2">
+          <div className="flex size-10 items-center justify-center rounded-lg border border-destructive/25 bg-destructive/10 text-destructive">
+            <AlertCircle className="size-5" />
+          </div>
+          <CardTitle className="text-xl">
+            Missing or invalid reset link
+          </CardTitle>
+          <CardDescription>
+            This password reset link is missing a valid security token. Request
+            a fresh reset email to continue.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="space-y-3">
+          <Button asChild className="w-full">
+            <Link href="/forgot-password">Request new reset link</Link>
+          </Button>
+          <div className="text-center">
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" />
+              Back to sign in
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
+    );
   }
 
   if (isCompleted) {
@@ -134,21 +166,6 @@ export function ResetPasswordForm() {
           className="space-y-4"
         >
           <div className="space-y-1.5">
-            <Label htmlFor="reset-token">Reset token</Label>
-            <Input
-              id="reset-token"
-              type="text"
-              className="font-mono text-xs"
-              aria-invalid={Boolean(errors.token)}
-              disabled={isSubmitting}
-              {...register("token", {
-                onChange: () => storeError && clearError(),
-              })}
-            />
-            <FieldError message={errors.token?.message} />
-          </div>
-
-          <div className="space-y-1.5">
             <Label htmlFor="reset-new-password">New password</Label>
             <PasswordInput
               id="reset-new-password"
@@ -156,7 +173,9 @@ export function ResetPasswordForm() {
               placeholder="At least 6 characters"
               aria-invalid={Boolean(errors.newPassword)}
               disabled={isSubmitting}
-              {...register("newPassword")}
+              {...register("newPassword", {
+                onChange: () => storeError && clearError(),
+              })}
             />
             <FieldError message={errors.newPassword?.message} />
           </div>
@@ -169,7 +188,9 @@ export function ResetPasswordForm() {
               placeholder="Re-enter your new password"
               aria-invalid={Boolean(errors.confirmPassword)}
               disabled={isSubmitting}
-              {...register("confirmPassword")}
+              {...register("confirmPassword", {
+                onChange: () => storeError && clearError(),
+              })}
             />
             <FieldError message={errors.confirmPassword?.message} />
           </div>

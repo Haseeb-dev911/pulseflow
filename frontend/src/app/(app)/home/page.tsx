@@ -30,7 +30,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getDevUsers } from "@/features/auth/services/auth-service";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { useNavigationState } from "@/features/navigation/hooks/use-navigation-state";
 import {
@@ -39,7 +38,6 @@ import {
   usePermissionCheck,
 } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
-import { MOCK_COMMENTS } from "@/mock-data";
 import type { Task, TaskPriority } from "@/types";
 import { cn } from "@/lib/utils";
 
@@ -87,6 +85,8 @@ export default function HomePage() {
   const statuses = useWorkspaceStore((state) => state.statuses);
   const notifications = useWorkspaceStore((state) => state.notifications);
   const docs = useWorkspaceStore((state) => state.docs);
+  const members = useWorkspaceStore((state) => state.members);
+  const recentComments = useWorkspaceStore((state) => state.recentComments);
   const updateTask = useWorkspaceStore((state) => state.updateTask);
   const markNotificationRead = useWorkspaceStore(
     (state) => state.markNotificationRead
@@ -97,10 +97,25 @@ export default function HomePage() {
   const [quickCreateTab, setQuickCreateTab] =
     React.useState<QuickCreateTab>("task");
 
-  const devUsers = React.useMemo(() => getDevUsers(), []);
   const activeWorkspace = React.useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId),
     [workspaces, activeWorkspaceId]
+  );
+
+  const resolveActor = React.useCallback(
+    (userId?: string) => {
+      const found = userId
+        ? members.find((m) => m.userId === userId)?.user
+        : undefined;
+      return (
+        found ?? {
+          name: "Workspace Member",
+          avatarColor: "#6366F1",
+          initials: "PF",
+        }
+      );
+    },
+    [members]
   );
 
   const now = React.useMemo(() => new Date(), []);
@@ -199,23 +214,24 @@ export default function HomePage() {
 
   const relevantComments = React.useMemo(() => {
     const workspaceTaskIds = new Set(tasks.map((t) => t.id));
-    return MOCK_COMMENTS.filter((c) => workspaceTaskIds.has(c.taskId))
-      .filter((c) => {
-        if (!user) return true;
-        const parentTask = tasks.find((t) => t.id === c.taskId);
-        return (
-          c.mentions.includes(user.id) ||
-          (parentTask?.assigneeIds.includes(user.id) ?? false)
-        );
-      })
-      .slice(0, 3);
-  }, [tasks, user]);
+    const inWorkspace = recentComments.filter((c) =>
+      workspaceTaskIds.has(c.taskId)
+    );
+    const prioritized = inWorkspace.filter((c) => {
+      if (!user) return true;
+      const parentTask = tasks.find((t) => t.id === c.taskId);
+      return (
+        c.mentions.includes(user.id) ||
+        (parentTask?.assigneeIds.includes(user.id) ?? false) ||
+        c.authorId === user.id
+      );
+    });
+    return (prioritized.length > 0 ? prioritized : inWorkspace).slice(0, 3);
+  }, [recentComments, tasks, user]);
 
   const recentActivity = React.useMemo(() => {
     const taskEvents = tasks.map((t) => {
-      const actor =
-        devUsers.find((u) => u.id === (t.assigneeIds[0] ?? t.reporterId)) ??
-        devUsers[0];
+      const actor = resolveActor(t.assigneeIds[0] ?? t.reporterId);
       const status = statuses.find((s) => s.id === t.statusId);
       return {
         id: `act-${t.id}`,
@@ -229,7 +245,7 @@ export default function HomePage() {
     });
 
     const docEvents = docs.map((d) => {
-      const actor = devUsers.find((u) => u.id === d.authorId) ?? devUsers[0];
+      const actor = resolveActor(d.authorId);
       return {
         id: `act-${d.id}`,
         title: "Doc updated",
@@ -247,7 +263,7 @@ export default function HomePage() {
           new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
       )
       .slice(0, 6);
-  }, [tasks, docs, statuses, devUsers]);
+  }, [tasks, docs, statuses, resolveActor]);
 
   const handleToggleTaskComplete = async (task: Task) => {
     if (!can("task:update")) {
@@ -261,8 +277,8 @@ export default function HomePage() {
     await updateTask(task.id, { statusId: nextStatus.id });
     toast.success(
       isCompleted
-        ? `Reopened ${task.key} (${nextStatus.name})`
-        : `Completed ${task.key}`
+        ? `Reopened "${task.title}" (${nextStatus.name})`
+        : `Completed "${task.title}"`
     );
   };
 
@@ -286,22 +302,16 @@ export default function HomePage() {
         className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
-          <PermissionGuard
-            permission="task:update"
-            mode="disable"
-            disabledTooltip="Your role cannot change task status"
-          >
-            <Checkbox
-              checked={isDone}
-              onCheckedChange={() => handleToggleTaskComplete(task)}
-              aria-label={`Mark ${task.key} complete`}
-              className="mt-0.5 sm:mt-0"
-            />
-          </PermissionGuard>
-
-          <span className="shrink-0 font-mono text-[11.5px] font-medium text-muted-foreground">
-            {task.key}
-          </span>
+          {can("task:update") &&
+            user &&
+            task.assigneeIds.includes(user.id) && (
+              <Checkbox
+                checked={isDone}
+                onCheckedChange={() => handleToggleTaskComplete(task)}
+                aria-label={`Mark ${task.title} complete`}
+                className="mt-0.5 sm:mt-0"
+              />
+            )}
 
           <Link
             href={`/spaces?spaceId=${task.spaceId}&listId=${task.listId}&taskId=${task.id}`}
@@ -390,11 +400,7 @@ export default function HomePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <PermissionGuard
-            permission="task:create"
-            mode="disable"
-            disabledTooltip="Your role cannot create tasks"
-          >
+          <PermissionGuard permission="task:create" mode="hide">
             <Button size="sm" onClick={() => openCreate("task")}>
               <Plus className="size-3.5" />
               <span>New task</span>
@@ -575,9 +581,9 @@ export default function HomePage() {
 
             <div className="divide-y divide-border">
               {myNotifications.map((notification) => {
-                const actor = devUsers.find(
-                  (u) => u.id === notification.actorId
-                );
+                const actor = members.find(
+                  (m) => m.userId === notification.actorId
+                )?.user;
                 return (
                   <div
                     key={notification.id}
@@ -636,8 +642,14 @@ export default function HomePage() {
               })}
 
               {relevantComments.map((comment) => {
-                const author = devUsers.find((u) => u.id === comment.authorId);
+                const author =
+                  comment.author ??
+                  members.find((m) => m.userId === comment.authorId)?.user;
                 const task = tasks.find((t) => t.id === comment.taskId);
+                const taskLabel = task?.title;
+                const taskHref = task
+                  ? `/spaces?spaceId=${task.spaceId}&listId=${task.listId}&taskId=${task.id}`
+                  : undefined;
                 return (
                   <div
                     key={comment.id}
@@ -649,14 +661,14 @@ export default function HomePage() {
                         <span className="font-medium text-foreground">
                           {author?.name ?? "Teammate"}
                         </span>
-                        {task && (
+                        {taskLabel && taskHref ? (
                           <Link
-                            href={`/spaces?spaceId=${task.spaceId}&listId=${task.listId}&taskId=${task.id}`}
-                            className="font-mono text-[11px] text-primary hover:underline"
+                            href={taskHref}
+                            className="max-w-52 truncate text-[11px] font-medium text-primary hover:underline"
                           >
-                            {task.key}
+                            {taskLabel}
                           </Link>
-                        )}
+                        ) : null}
                         <span className="text-[11px] text-muted-foreground">
                           {formatShortTime(comment.createdAt)}
                         </span>

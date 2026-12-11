@@ -17,15 +17,15 @@ export default function GoalsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Goals"
-        description="Track quarterly objectives and key results linked directly to delivery tasks. Full OKR editing arrives in Phase 3."
+        description="Track quarterly objectives and key results linked directly to delivery tasks."
         icon={Target}
-        badge="Phase 3 · OKRs"
+        badge="OKRs"
         actions={
           <PermissionGuard permission="goal:manage" mode="hide">
             <Button
               size="sm"
               onClick={() =>
-                toast.info("Goal & Key Result authoring is scheduled for Phase 3.")
+                toast.info("Goal creation will be enabled in an upcoming update.")
               }
             >
               <Plus className="size-3.5" />

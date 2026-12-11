@@ -1,4 +1,88 @@
-import type { Role } from "./auth";
+import type { Role, UserStatus } from "./auth";
+
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string;
+  title: string;
+  avatarUrl?: string;
+  avatarColor: string;
+  initials: string;
+  status: UserStatus;
+}
+
+export interface CommentAuthorSummary {
+  id: string;
+  name: string;
+  initials: string;
+  avatarColor: string;
+  avatarUrl?: string;
+}
+
+export interface CommentWithAuthor {
+  id: string;
+  workspaceId: string;
+  taskId: string;
+  authorId: string;
+  body: string;
+  mentions: string[];
+  isEdited?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  author?: CommentAuthorSummary;
+  taskKey?: string;
+  taskTitle?: string;
+}
+
+export type InvitationStatus =
+  | "PENDING"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "REVOKED"
+  | "EXPIRED";
+
+export interface WorkspaceInvitation {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: Exclude<Role, "OWNER">;
+  teamIds: string[];
+  invitedById: string;
+  status: InvitationStatus;
+  expiresAt: string;
+  respondedAt?: string;
+  acceptedByUserId?: string;
+  createdAt: string;
+  updatedAt: string;
+  invitedBy?: UserSummary;
+}
+
+export interface InvitationPreview {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  inviterName: string;
+  inviterTitle: string;
+  role: Exclude<Role, "OWNER">;
+  maskedEmail: string;
+  hasExistingAccount: boolean;
+  expiresAt: string;
+  status: InvitationStatus;
+}
+
+export interface PendingUserInvitation {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  workspaceSlug: string;
+  workspaceLogoColor: string;
+  workspaceLogoInitials: string;
+  role: Exclude<Role, "OWNER">;
+  inviterName: string;
+  inviterTitle: string;
+  expiresAt: string;
+  createdAt: string;
+}
 
 export type WorkspacePlan = "FREE" | "PRO" | "BUSINESS" | "ENTERPRISE";
 
@@ -72,6 +156,7 @@ export interface WorkspaceMember {
   teamIds: string[];
   joinedAt: string;
   invitedById?: string;
+  user?: UserSummary;
 }
 
 export interface Team {

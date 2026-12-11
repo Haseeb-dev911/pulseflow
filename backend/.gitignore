@@ -20,6 +20,10 @@ dist/
 build/
 coverage/
 
+# Local Uploaded Attachments (outside served app root)
+.pulseflow-uploads/
+uploads/
+
 # OS & Editor
 .DS_Store
 Thumbs.db

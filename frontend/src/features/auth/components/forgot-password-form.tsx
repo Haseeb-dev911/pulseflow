@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, CheckCircle2, Loader2, MailCheck } from "lucide-react";
+import { ArrowLeft, Loader2, MailCheck } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -59,8 +59,8 @@ export function ForgotPasswordForm() {
     }
 
     setSentEmail(values.email.trim());
-    toast.success("Reset link sent", {
-      description: `Check ${values.email.trim()} for recovery instructions.`,
+    toast.success("Reset instructions sent", {
+      description: `If an account exists for ${values.email.trim()}, a reset link has been emailed.`,
     });
   }
 
@@ -74,7 +74,7 @@ export function ForgotPasswordForm() {
         return;
       }
       toast.success("Reset link resent", {
-        description: `Sent a fresh link to ${sentEmail}.`,
+        description: `Sent fresh instructions to ${sentEmail}.`,
       });
     } finally {
       setIsResending(false);
@@ -82,7 +82,6 @@ export function ForgotPasswordForm() {
   }
 
   if (sentEmail) {
-    const resetHref = `/reset-password?token=pf-reset-demo&email=${encodeURIComponent(sentEmail)}`;
     return (
       <Card className="shadow-xs">
         <CardHeader className="space-y-2">
@@ -91,36 +90,23 @@ export function ForgotPasswordForm() {
           </div>
           <CardTitle className="text-xl">Check your inbox</CardTitle>
           <CardDescription>
-            We prepared a password reset link for{" "}
-            <span className="font-medium text-foreground">{sentEmail}</span>.
+            If an account matches{" "}
+            <span className="font-medium text-foreground">{sentEmail}</span>, we
+            sent a password reset link that expires in 30 minutes.
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-            In this prototype environment, no real email is dispatched. You can
-            continue directly to the password reset screen below.
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <Button asChild className="w-full">
-              <Link href={resetHref}>
-                <CheckCircle2 className="size-4" />
-                Open password reset
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              disabled={isResending}
-              onClick={() => void handleResend()}
-            >
-              {isResending && <Loader2 className="size-4 animate-spin" />}
-              <span>{isResending ? "Resending..." : "Resend reset link"}</span>
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={isResending}
+            onClick={() => void handleResend()}
+          >
+            {isResending && <Loader2 className="size-4 animate-spin" />}
+            <span>{isResending ? "Resending..." : "Resend reset link"}</span>
+          </Button>
 
           <div className="flex items-center justify-between pt-1 text-xs">
             <button
@@ -148,7 +134,7 @@ export function ForgotPasswordForm() {
       <CardHeader className="space-y-1">
         <CardTitle className="text-xl">Reset your password</CardTitle>
         <CardDescription>
-          Enter your workspace email and we&apos;ll prepare a password reset
+          Enter your workspace email and we&apos;ll send you a password reset
           link.
         </CardDescription>
       </CardHeader>

@@ -29,7 +29,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth/store/auth-store";
-import { usePermission } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 
@@ -56,8 +55,6 @@ export function WorkspaceSwitcher({
   );
   const switchWorkspace = useWorkspaceStore((state) => state.switchWorkspace);
   const createWorkspace = useWorkspaceStore((state) => state.createWorkspace);
-
-  const canManageWorkspace = usePermission("workspace:manage");
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [name, setName] = React.useState("");
@@ -97,8 +94,10 @@ export function WorkspaceSwitcher({
       setName("");
       setDescription("");
       setCreateOpen(false);
-    } catch {
-      toast.error("Could not create workspace.");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not create workspace.";
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
@@ -203,18 +202,14 @@ export function WorkspaceSwitcher({
             );
           })}
 
-          {canManageWorkspace && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => setCreateOpen(true)}
-                className="flex items-center gap-2 text-xs font-medium text-primary cursor-pointer"
-              >
-                <Plus className="size-3.5" />
-                <span>Create workspace</span>
-              </DropdownMenuItem>
-            </>
-          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => setCreateOpen(true)}
+            className="flex items-center gap-2 text-xs font-medium text-primary cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            <span>Create workspace</span>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

@@ -1,270 +1,428 @@
-import { MOCK_USERS } from "@/mock-data";
-import type { Role, User } from "@/types";
+import { ApiError, apiClient } from "@/lib/api-client";
+import type { User } from "@/types";
 import type {
   AcceptInvitationPayload,
   AuthActionResult,
-  DevUserPreset,
+  ChangePasswordPayload,
+  DeclineInvitationPayload,
   ForgotPasswordPayload,
   LoginPayload,
+  ResendVerificationPayload,
   ResetPasswordPayload,
   SignupPayload,
+  UpdateProfilePayload,
   VerifyEmailPayload,
 } from "../types";
 
-/**
- * MOCK DEV-ONLY AUTHENTICATION SERVICE.
- *
- * This module simulates authentication flows against local mock users so UI,
- * onboarding, and role-based workflows can operate without a backend yet.
- * It does NOT provide real cryptographic verification or server-side security.
- */
-
-const registeredMockUsers: User[] = MOCK_USERS.map((u) => ({ ...u }));
-
-function buildInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PF";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+function toAuthError(err: unknown, fallback: string): AuthActionResult {
+  if (err instanceof ApiError) {
+    return {
+      success: false,
+      error: err.message,
+      code: err.code,
+    };
+  }
+  return {
+    success: false,
+    error: err instanceof Error ? err.message : fallback,
+  };
 }
 
-export function getDevUsers(): DevUserPreset[] {
-  return registeredMockUsers.map((u) => ({
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    role: u.role,
-    title: u.title,
-    initials: u.initials,
-    avatarColor: u.avatarColor,
-  }));
+export async function getCsrf(): Promise<string | null> {
+  const data = await apiClient.get<{ csrfToken: string }>("/auth/csrf", {
+    skipRefresh: true,
+    skipSessionExpiredHandler: true,
+  });
+  if (data.csrfToken) {
+    apiClient.setCsrfToken(data.csrfToken);
+    return data.csrfToken;
+  }
+  return null;
 }
 
-export function getDevUserByIdOrRole(idOrRole: string): User | null {
-  const byId = registeredMockUsers.find((u) => u.id === idOrRole);
-  if (byId) return { ...byId };
-
-  const upper = idOrRole.toUpperCase() as Role;
-  const byRole = registeredMockUsers.find((u) => u.role === upper);
-  return byRole ? { ...byRole } : null;
+export async function getMe(): Promise<{
+  user: User;
+  pendingInvitationCount: number;
+} | null> {
+  try {
+    return await apiClient.get<{ user: User; pendingInvitationCount: number }>(
+      "/auth/me",
+      {
+        skipSessionExpiredHandler: true,
+      }
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function login(payload: LoginPayload): Promise<AuthActionResult> {
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  if (!normalizedEmail || !payload.password.trim()) {
+  const email = payload.email.trim().toLowerCase();
+  if (!email || !payload.password) {
     return {
       success: false,
       error: "Email and password are required.",
     };
   }
 
-  const matched = registeredMockUsers.find(
-    (u) => u.email.toLowerCase() === normalizedEmail
-  );
+  try {
+    const data = await apiClient.post<{ user: User; csrfToken: string }>(
+      "/auth/login",
+      {
+        email,
+        password: payload.password,
+      },
+      {
+        skipRefresh: true,
+        skipSessionExpiredHandler: true,
+      }
+    );
 
-  if (matched) {
-    const updatedUser: User = {
-      ...matched,
-      lastActiveAt: new Date().toISOString(),
-    };
+    if (data.csrfToken) {
+      apiClient.setCsrfToken(data.csrfToken);
+    }
+    apiClient.resetSessionExpiredFlag();
+
     return {
       success: true,
-      user: updatedUser,
-      message: `Signed in as ${updatedUser.name} (dev mock session).`,
+      user: data.user,
+      message: `Signed in as ${data.user.name}.`,
     };
+  } catch (err) {
+    return toAuthError(err, "Unable to sign in.");
   }
-
-  // Allow any valid-looking email in dev mode by creating a transient mock session user
-  const displayName = normalizedEmail
-    .split("@")[0]
-    .replace(/[._-]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-
-  const devSessionUser: User = {
-    id: `usr-dev-${Date.now()}`,
-    name: displayName || "PulseFlow Developer",
-    email: normalizedEmail,
-    role: "OWNER",
-    title: "Workspace Member",
-    avatarColor: "#6366F1",
-    initials: buildInitials(displayName || "PD"),
-    timezone: "UTC",
-    status: "ACTIVE",
-    emailVerified: true,
-    hasCompletedOnboarding: true,
-    createdAt: new Date().toISOString(),
-    lastActiveAt: new Date().toISOString(),
-  };
-
-  return {
-    success: true,
-    user: devSessionUser,
-    message: "Signed in with dev mock session.",
-  };
 }
 
 export async function signup(payload: SignupPayload): Promise<AuthActionResult> {
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  const trimmedName = payload.name.trim();
-
-  if (!trimmedName || !normalizedEmail || payload.password.length < 6) {
+  const name = payload.name.trim();
+  const email = payload.email.trim().toLowerCase();
+  if (!name || !email || payload.password.length < 6) {
     return {
       success: false,
       error: "Name, email, and a password of at least 6 characters are required.",
     };
   }
 
-  const existing = registeredMockUsers.find(
-    (u) => u.email.toLowerCase() === normalizedEmail
-  );
-  if (existing) {
+  const body: Record<string, string> = {
+    name,
+    email,
+    password: payload.password,
+  };
+  if (payload.title?.trim()) {
+    body.title = payload.title.trim();
+  }
+  if (payload.department?.trim()) {
+    body.department = payload.department.trim();
+  }
+  if (payload.timezone?.trim()) {
+    body.timezone = payload.timezone.trim();
+  }
+
+  try {
+    const data = await apiClient.post<{ user: User }>("/auth/signup", body, {
+      skipRefresh: true,
+      skipSessionExpiredHandler: true,
+    });
+    return {
+      success: true,
+      user: data.user,
+      message: "Account created. Please verify your email.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Unable to create account.");
+  }
+}
+
+export async function verifyEmail(
+  payload: VerifyEmailPayload,
+  currentUser?: User | null
+): Promise<AuthActionResult> {
+  void currentUser;
+  const body: Record<string, string> = {};
+  if (payload.token?.trim()) {
+    body.token = payload.token.trim();
+  } else {
+    if (payload.email?.trim()) {
+      body.email = payload.email.trim().toLowerCase();
+    }
+    if (payload.code?.trim()) {
+      body.code = payload.code.trim();
+    }
+  }
+
+  if (!body.token && (!body.email || !body.code)) {
     return {
       success: false,
-      error: "An account with this email already exists in the mock directory.",
+      error: "Provide a verification token or both email and 6-digit code.",
     };
   }
 
-  const now = new Date().toISOString();
-  const newUser: User = {
-    id: `usr-${Date.now()}`,
-    name: trimmedName,
-    email: normalizedEmail,
-    role: "OWNER",
-    title: payload.title?.trim() || "Workspace Creator",
-    avatarColor: "#6366F1",
-    initials: buildInitials(trimmedName),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    status: "ACTIVE",
-    emailVerified: false,
-    hasCompletedOnboarding: false,
-    createdAt: now,
-    lastActiveAt: now,
-  };
+  try {
+    const data = await apiClient.post<{ user: User; csrfToken: string }>(
+      "/auth/verify-email",
+      body,
+      {
+        skipRefresh: true,
+        skipSessionExpiredHandler: true,
+      }
+    );
 
-  registeredMockUsers.push(newUser);
+    if (data.csrfToken) {
+      apiClient.setCsrfToken(data.csrfToken);
+    }
+    apiClient.resetSessionExpiredFlag();
 
-  return {
-    success: true,
-    user: { ...newUser },
-    message: "Mock account created. Proceed to email verification.",
-  };
+    return {
+      success: true,
+      user: data.user,
+      message: "Email verified successfully.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Email verification failed.");
+  }
+}
+
+export async function resendVerification(
+  payload: ResendVerificationPayload | string
+): Promise<AuthActionResult> {
+  const email = (
+    typeof payload === "string" ? payload : payload.email
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!email) {
+    return {
+      success: false,
+      error: "Email address is required.",
+    };
+  }
+
+  try {
+    await apiClient.post<null>(
+      "/auth/resend-verification",
+      { email },
+      {
+        skipRefresh: true,
+        skipSessionExpiredHandler: true,
+      }
+    );
+    return {
+      success: true,
+      message:
+        "If an unverified account exists for this email, a new verification message has been sent.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Failed to resend verification email.");
+  }
 }
 
 export async function logout(): Promise<AuthActionResult> {
+  try {
+    await apiClient.post<null>("/auth/logout", undefined, {
+      skipRefresh: true,
+      skipSessionExpiredHandler: true,
+    });
+  } catch {
+    // Always clear client session state even if server logout call fails
+  } finally {
+    apiClient.setCsrfToken(null);
+  }
   return {
     success: true,
-    message: "Signed out of dev mock session.",
+    message: "Signed out successfully.",
   };
+}
+
+export async function logoutAll(): Promise<AuthActionResult> {
+  try {
+    await apiClient.post<null>("/auth/logout-all");
+    apiClient.setCsrfToken(null);
+    return {
+      success: true,
+      message: "All active sessions have been signed out.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Failed to sign out all sessions.");
+  }
 }
 
 export async function forgotPassword(
   payload: ForgotPasswordPayload
 ): Promise<AuthActionResult> {
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  if (!normalizedEmail) {
+  const email = payload.email.trim().toLowerCase();
+  if (!email) {
     return {
       success: false,
       error: "Please enter your account email address.",
     };
   }
 
-  return {
-    success: true,
-    message: `Mock reset link prepared for ${normalizedEmail}.`,
-  };
+  try {
+    await apiClient.post<null>(
+      "/auth/forgot-password",
+      { email },
+      {
+        skipRefresh: true,
+        skipSessionExpiredHandler: true,
+      }
+    );
+    return {
+      success: true,
+      message:
+        "If an account exists for that email, password reset instructions have been sent.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Failed to request password reset.");
+  }
 }
 
 export async function resetPassword(
   payload: ResetPasswordPayload
 ): Promise<AuthActionResult> {
-  if (!payload.token.trim() || payload.newPassword.length < 6) {
+  const token = payload.token.trim();
+  const nextPassword = payload.newPassword || payload.password || "";
+  if (!token || nextPassword.length < 6) {
     return {
       success: false,
       error: "Valid reset token and password (6+ characters) are required.",
     };
   }
 
-  return {
-    success: true,
-    message: "Mock password updated. You can sign in now.",
-  };
+  try {
+    await apiClient.post<null>(
+      "/auth/reset-password",
+      {
+        token,
+        newPassword: nextPassword,
+      },
+      {
+        skipRefresh: true,
+        skipSessionExpiredHandler: true,
+      }
+    );
+    return {
+      success: true,
+      message: "Password updated successfully. You can sign in now.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Failed to reset password.");
+  }
 }
 
-export async function verifyEmail(
-  payload: VerifyEmailPayload,
-  currentUser: User | null
+export async function changePassword(
+  payload: ChangePasswordPayload
 ): Promise<AuthActionResult> {
-  if (!payload.code.trim() || payload.code.trim().length < 4) {
+  try {
+    await apiClient.post<null>("/auth/change-password", {
+      currentPassword: payload.currentPassword,
+      newPassword: payload.newPassword,
+    });
     return {
-      success: false,
-      error: "Enter a valid 4+ character verification code (any mock code works).",
+      success: true,
+      message: "Password changed successfully.",
     };
+  } catch (err) {
+    return toAuthError(err, "Failed to change password.");
+  }
+}
+
+export async function updateProfile(
+  payload: UpdateProfilePayload
+): Promise<AuthActionResult> {
+  const body: Record<string, string> = {};
+  if (payload.name !== undefined) body.name = payload.name.trim();
+  if (payload.title !== undefined) body.title = payload.title.trim();
+  if (payload.department !== undefined) {
+    body.department = payload.department.trim();
+  }
+  if (payload.timezone !== undefined) body.timezone = payload.timezone.trim();
+  if (payload.avatarColor !== undefined) {
+    body.avatarColor = payload.avatarColor.trim();
   }
 
-  const target =
-    currentUser ??
-    registeredMockUsers.find(
-      (u) => u.email.toLowerCase() === payload.email.trim().toLowerCase()
-    ) ??
-    null;
-
-  if (!target) {
+  try {
+    const data = await apiClient.patch<{ user: User }>("/users/me", body);
     return {
-      success: false,
-      error: "No matching user found to verify.",
+      success: true,
+      user: data.user,
+      message: "Profile updated successfully.",
     };
+  } catch (err) {
+    return toAuthError(err, "Failed to update profile.");
   }
-
-  const verifiedUser: User = {
-    ...target,
-    emailVerified: true,
-    lastActiveAt: new Date().toISOString(),
-  };
-
-  const idx = registeredMockUsers.findIndex((u) => u.id === verifiedUser.id);
-  if (idx >= 0) {
-    registeredMockUsers[idx] = verifiedUser;
-  }
-
-  return {
-    success: true,
-    user: verifiedUser,
-    message: "Email verified (mock dev flow).",
-  };
 }
 
 export async function acceptInvitation(
   payload: AcceptInvitationPayload
 ): Promise<AuthActionResult> {
-  if (!payload.token.trim() || !payload.name.trim() || payload.password.length < 6) {
+  // Never send `role` — backend Zod schema is .strict()
+  const body: Record<string, string> = {};
+  if (payload.token?.trim()) body.token = payload.token.trim();
+  if (payload.invitationId?.trim()) {
+    body.invitationId = payload.invitationId.trim();
+  }
+  if (payload.name?.trim()) body.name = payload.name.trim();
+  if (payload.password) body.password = payload.password;
+
+  if (!body.token && !body.invitationId) {
     return {
       success: false,
-      error: "Invitation token, full name, and a 6+ character password are required.",
+      error: "An invitation token or ID is required.",
     };
   }
 
-  const now = new Date().toISOString();
-  const invitedUser: User = {
-    id: `usr-inv-${Date.now()}`,
-    name: payload.name.trim(),
-    email: `${payload.name.trim().toLowerCase().replace(/\s+/g, ".")}@pulseflow.dev`,
-    role: payload.role ?? "MEMBER",
-    title: "Invited Team Member",
-    avatarColor: "#10B981",
-    initials: buildInitials(payload.name),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    status: "ACTIVE",
-    emailVerified: true,
-    hasCompletedOnboarding: true,
-    createdAt: now,
-    lastActiveAt: now,
-  };
+  try {
+    const data = await apiClient.post<{
+      user: User;
+      csrfToken?: string;
+    }>("/invitations/accept", body, {
+      skipSessionExpiredHandler: true,
+    });
 
-  registeredMockUsers.push(invitedUser);
+    if (data.csrfToken) {
+      apiClient.setCsrfToken(data.csrfToken);
+    }
+    apiClient.resetSessionExpiredFlag();
 
-  return {
-    success: true,
-    user: invitedUser,
-    message: "Workspace invitation accepted (mock dev session).",
-  };
+    return {
+      success: true,
+      user: data.user,
+      message: "Workspace invitation accepted.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Could not accept invitation.");
+  }
+}
+
+export async function declineInvitation(
+  payload: DeclineInvitationPayload
+): Promise<AuthActionResult> {
+  const body: Record<string, string> = {};
+  if (payload.token?.trim()) body.token = payload.token.trim();
+  if (payload.invitationId?.trim()) {
+    body.invitationId = payload.invitationId.trim();
+  }
+
+  if (!body.token && !body.invitationId) {
+    return {
+      success: false,
+      error: "An invitation token or ID is required.",
+    };
+  }
+
+  try {
+    await apiClient.post<null>("/invitations/decline", body, {
+      skipSessionExpiredHandler: true,
+    });
+    return {
+      success: true,
+      message: "Invitation declined.",
+    };
+  } catch (err) {
+    return toAuthError(err, "Could not decline invitation.");
+  }
 }

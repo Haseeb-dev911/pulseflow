@@ -10,6 +10,8 @@ export interface SignupPayload {
   email: string;
   password: string;
   title?: string;
+  department?: string;
+  timezone?: string;
 }
 
 export interface ForgotPasswordPayload {
@@ -19,28 +21,43 @@ export interface ForgotPasswordPayload {
 export interface ResetPasswordPayload {
   token: string;
   newPassword: string;
+  password?: string;
 }
 
 export interface VerifyEmailPayload {
+  email?: string;
+  code?: string;
+  token?: string;
+}
+
+export interface ResendVerificationPayload {
   email: string;
-  code: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface UpdateProfilePayload {
+  name?: string;
+  title?: string;
+  department?: string;
+  timezone?: string;
+  avatarColor?: string;
 }
 
 export interface AcceptInvitationPayload {
-  token: string;
-  name: string;
-  password: string;
+  token?: string;
+  invitationId?: string;
+  name?: string;
+  password?: string;
   role?: Role;
 }
 
-export interface DevUserPreset {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  title: string;
-  initials: string;
-  avatarColor: string;
+export interface DeclineInvitationPayload {
+  token?: string;
+  invitationId?: string;
 }
 
 export interface AuthActionResult {
@@ -48,4 +65,5 @@ export interface AuthActionResult {
   user?: User;
   message?: string;
   error?: string;
+  code?: string;
 }

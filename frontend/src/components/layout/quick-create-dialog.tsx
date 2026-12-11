@@ -23,7 +23,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getDevUsers } from "@/features/auth/services/auth-service";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { ROLE_LABELS, usePermissionCheck } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
@@ -83,8 +82,6 @@ export function QuickCreateDialog({
   const createFolder = useWorkspaceStore((state) => state.createFolder);
   const createList = useWorkspaceStore((state) => state.createList);
 
-  const devUsers = React.useMemo(() => getDevUsers(), []);
-
   const [tabOverride, setTabOverride] = React.useState<QuickCreateTab | null>(
     null
   );
@@ -97,6 +94,8 @@ export function QuickCreateDialog({
   const [taskPriority, setTaskPriority] = React.useState<TaskPriority>("NORMAL");
   const [taskAssigneeId, setTaskAssigneeId] = React.useState<string>("unassigned");
   const [taskDueDate, setTaskDueDate] = React.useState("");
+  const [taskEstimateHours, setTaskEstimateHours] = React.useState("");
+  const [taskEstimateMinutes, setTaskEstimateMinutes] = React.useState("");
 
   // Space state
   const [spaceName, setSpaceName] = React.useState("");
@@ -138,9 +137,9 @@ export function QuickCreateDialog({
 
   const workspaceUsers = React.useMemo(() => {
     return members
-      .map((m) => devUsers.find((u) => u.id === m.userId))
+      .map((m) => m.user)
       .filter((u): u is NonNullable<typeof u> => Boolean(u));
-  }, [members, devUsers]);
+  }, [members]);
 
   const availableListFolders = React.useMemo(
     () => folders.filter((f) => f.spaceId === listSpaceId),
@@ -155,6 +154,12 @@ export function QuickCreateDialog({
 
     setSubmitting(true);
     try {
+      const parsedHours = Number.parseInt(taskEstimateHours, 10);
+      const parsedMins = Number.parseInt(taskEstimateMinutes, 10);
+      const totalEstimatedMinutes =
+        (Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours * 60 : 0) +
+        (Number.isFinite(parsedMins) && parsedMins > 0 ? parsedMins : 0);
+
       const created = await createTask(
         {
           workspaceId: activeWorkspaceId,
@@ -171,16 +176,22 @@ export function QuickCreateDialog({
           dueDate: taskDueDate
             ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
             : undefined,
+          estimatedMinutes:
+            totalEstimatedMinutes > 0 ? totalEstimatedMinutes : undefined,
         },
         user.id
       );
-      toast.success(`Created ${created.key}: ${created.title}`);
+      toast.success(`Created task "${created.title}"`);
       setTaskTitle("");
       setTaskDescription("");
       setTaskDueDate("");
+      setTaskEstimateHours("");
+      setTaskEstimateMinutes("");
       handleOpenChange(false);
-    } catch {
-      toast.error("Failed to create task.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to create task."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -288,8 +299,9 @@ export function QuickCreateDialog({
       <div>
         <p className="font-medium text-foreground">Permission restricted</p>
         <p className="mt-0.5 leading-relaxed">
-          Your active role ({role ? ROLE_LABELS[role] : "Guest"}) cannot{" "}
-          {requiredAction}. Switch roles from the profile menu to test creation.
+          Your active role ({role ? ROLE_LABELS[role] : "Guest"}) does not have
+          permission to {requiredAction}. Contact a workspace admin if you need
+          access.
         </p>
       </div>
     </div>
@@ -401,6 +413,65 @@ export function QuickCreateDialog({
                       value={taskDueDate}
                       onChange={(e) => setTaskDueDate(e.target.value)}
                     />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="qc-task-est-hrs">
+                      Estimated time (optional)
+                    </Label>
+                    <div className="flex items-center gap-1">
+                      {[
+                        { label: "30m", h: "", m: "30" },
+                        { label: "1h", h: "1", m: "" },
+                        { label: "2h", h: "2", m: "" },
+                        { label: "4h", h: "4", m: "" },
+                      ].map((preset) => (
+                        <Button
+                          key={preset.label}
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => {
+                            setTaskEstimateHours(preset.h);
+                            setTaskEstimateMinutes(preset.m);
+                          }}
+                        >
+                          {preset.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="qc-task-est-hrs"
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={taskEstimateHours}
+                        onChange={(e) => setTaskEstimateHours(e.target.value)}
+                        placeholder="0"
+                      />
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        hrs
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="qc-task-est-mins"
+                        type="number"
+                        min={0}
+                        max={59}
+                        value={taskEstimateMinutes}
+                        onChange={(e) => setTaskEstimateMinutes(e.target.value)}
+                        placeholder="0"
+                      />
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        mins
+                      </span>
+                    </div>
                   </div>
                 </div>
 

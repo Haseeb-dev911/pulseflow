@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ErrorState } from "@/components/common/error-state";
 import { ShellLoadingSkeleton } from "@/components/common/loading-skeleton";
 import {
   Sheet,
@@ -20,6 +21,7 @@ import { AppSidebar } from "./app-sidebar";
 import { GlobalSearchDialog } from "./global-search-dialog";
 import { QuickCreateDialog, type QuickCreateTab } from "./quick-create-dialog";
 import { TopHeader } from "./top-header";
+import { SocketSyncProvider } from "@/components/providers/socket-sync-provider";
 
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -27,6 +29,10 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   const isInitialized = useWorkspaceStore((state) => state.isInitialized);
   const isLoading = useWorkspaceStore((state) => state.isLoading);
+  const error = useWorkspaceStore((state) => state.error);
+  const activeWorkspaceId = useWorkspaceStore(
+    (state) => state.activeWorkspaceId
+  );
   const initializeWorkspaces = useWorkspaceStore(
     (state) => state.initializeWorkspaces
   );
@@ -169,9 +175,22 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         />
 
         <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          <div className="mx-auto w-full max-w-[1360px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1360px]">
+            {error && (!isInitialized || !activeWorkspaceId) ? (
+              <ErrorState
+                title="Could not load workspace"
+                description={error}
+                onRetry={() => void initializeWorkspaces()}
+              />
+            ) : (
+              children
+            )}
+          </div>
         </main>
       </div>
+
+      {/* Real-time Socket.IO Sync */}
+      <SocketSyncProvider />
 
       {/* Global Search (Ctrl+K / Cmd+K) */}
       <GlobalSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />

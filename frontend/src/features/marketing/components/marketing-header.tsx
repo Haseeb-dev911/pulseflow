@@ -24,15 +24,13 @@ export function MarketingHeader() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
-  const setHasHydrated = useAuthStore((s) => s.setHasHydrated);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const user = useAuthStore((s) => s.user);
 
   React.useEffect(() => {
-    if (!hasHydrated && useAuthStore.persist?.hasHydrated()) {
-      setHasHydrated(true);
-    }
-  }, [hasHydrated, setHasHydrated]);
+    void bootstrapSession();
+  }, [bootstrapSession]);
 
   React.useEffect(() => {
     const onScroll = () => {

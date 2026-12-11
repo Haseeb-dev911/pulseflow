@@ -28,15 +28,15 @@ function DocsPageInner() {
     <div className="space-y-5">
       <PageHeader
         title="Docs"
-        description="Shared engineering specs, design token guides, and team runbooks. Rich collaborative editing arrives in Phase 2."
+        description="Shared engineering specs, design guides, and team runbooks."
         icon={FileText}
-        badge="Phase 2 · Knowledge Base"
+        badge="Knowledge Base"
         actions={
           <PermissionGuard permission="doc:create" mode="hide">
             <Button
               size="sm"
               onClick={() =>
-                toast.info("Full document editor is scheduled for Phase 2.")
+                toast.info("Document creation will be enabled in an upcoming update.")
               }
             >
               <Plus className="size-3.5" />

@@ -13,13 +13,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getDevUsers } from "@/features/auth/services/auth-service";
 import { ROLE_LABELS, usePermission } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import type { Space } from "@/types";
+import type { UserSummary } from "@/types/workspace";
 
 export interface SpaceMembersPanelProps {
   space: Space;
+}
+
+function buildFallbackProfile(userId: string): UserSummary {
+  return {
+    id: userId,
+    name: "Workspace Member",
+    email: "",
+    title: "Member",
+    avatarColor: "#6366F1",
+    initials: "WM",
+    status: "ACTIVE",
+  };
 }
 
 export function SpaceMembersPanel({ space }: SpaceMembersPanelProps) {
@@ -29,36 +41,27 @@ export function SpaceMembersPanel({ space }: SpaceMembersPanelProps) {
   const removeSpaceMember = useWorkspaceStore((state) => state.removeSpaceMember);
 
   const canUpdateSpace = usePermission("space:update");
-  const devUsers = React.useMemo(() => getDevUsers(), []);
   const [selectedUserId, setSelectedUserId] = React.useState<string>("");
 
   const spaceMembers = React.useMemo(() => {
     return space.memberIds
       .map((userId) => {
         const membership = members.find((m) => m.userId === userId);
-        const profile = devUsers.find((u) => u.id === userId);
-        if (!profile) return null;
+        if (!membership && members.length > 0) return null;
+        const profile = membership?.user ?? buildFallbackProfile(userId);
         return { profile, membership };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }, [space.memberIds, members, devUsers]);
+  }, [space.memberIds, members]);
 
   const availableWorkspaceUsers = React.useMemo(() => {
     return members
       .filter((m) => !space.memberIds.includes(m.userId))
       .map((m) => ({
         membership: m,
-        profile: devUsers.find((u) => u.id === m.userId),
-      }))
-      .filter(
-        (
-          item
-        ): item is {
-          membership: (typeof members)[number];
-          profile: NonNullable<(typeof devUsers)[number]>;
-        } => Boolean(item.profile)
-      );
-  }, [members, space.memberIds, devUsers]);
+        profile: m.user ?? buildFallbackProfile(m.userId),
+      }));
+  }, [members, space.memberIds]);
 
   const handleTogglePrivacy = async (isPrivate: boolean) => {
     if (!canUpdateSpace) return;
@@ -73,7 +76,7 @@ export function SpaceMembersPanel({ space }: SpaceMembersPanelProps) {
   const handleAddMember = async () => {
     if (!canUpdateSpace || !selectedUserId) return;
     await addSpaceMember(space.id, selectedUserId);
-    const added = devUsers.find((u) => u.id === selectedUserId);
+    const added = members.find((m) => m.userId === selectedUserId)?.user;
     setSelectedUserId("");
     toast.success(
       `Added ${added?.name ?? "member"} to "${space.name}"`
@@ -204,7 +207,7 @@ export function SpaceMembersPanel({ space }: SpaceMembersPanelProps) {
           {spaceMembers.map(({ profile, membership }) => {
             const roleLabel = membership
               ? ROLE_LABELS[membership.role]
-              : ROLE_LABELS[profile.role];
+              : "Member";
             const isCreator = space.createdById === profile.id;
 
             return (
@@ -233,7 +236,7 @@ export function SpaceMembersPanel({ space }: SpaceMembersPanelProps) {
                       )}
                     </div>
                     <p className="truncate text-[11px] text-muted-foreground">
-                      {profile.email} · {roleLabel}
+                      {profile.email ? `${profile.email} · ${roleLabel}` : roleLabel}
                     </p>
                   </div>
                 </div>

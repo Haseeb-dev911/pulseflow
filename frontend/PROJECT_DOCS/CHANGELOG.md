@@ -4,6 +4,53 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [0.4.0] — Task Detail Modal, Dashboards Analytics, Persistent Timer & Account Profile (`2026-12-11`)
+
+### Added
+- **Task Detail Window & Created Tasks View (`src/features/tasks/components/task-detail-dialog.tsx`, `src/app/(app)/my-tasks/page.tsx`, `src/features/spaces/components/hierarchy-workspace.tsx`):**
+  - Built `TaskDetailDialog` opening on task click in `/my-tasks` and `/spaces` with live Status/Priority selectors, Title/Description/Due Date/Estimate editing, Assignee toggles, Subtasks checklist, Comments thread, Delete action, and Assignee-only Timer controls.
+  - Added **Assigned to Me** and **Created by Me** tabs to `/my-tasks` backed by `fetchAssignedTasks` and `fetchReportedTasks`.
+- **Interactive Dashboards (`src/app/(app)/dashboards/page.tsx`, `src/features/workspace/services/dashboard-service.ts`):**
+  - Built **Workspace Overview** (KPI cards, Tasks by Status stacked bar, Priority Distribution, Space completion bars, 7-Day Task Velocity, Team Workload, and Recent Activity) and **Custom Boards** (create/delete dashboards, add/remove live widgets).
+- **Persistent Timer & Tab-Close Save (`src/components/providers/socket-sync-provider.tsx`, `src/components/layout/top-header.tsx`):**
+  - Hydrates running DB timer globally on workspace load, renders a live running-timer pill + Stop control in `TopHeader`, and stops/saves the active timer to MongoDB via `keepalive` fetch on browser tab close (`pagehide`).
+- **Top-Right Profile & Password Editor (`src/components/layout/user-profile-menu.tsx`):**
+  - Added **Edit profile** and **Change password** modal directly in `UserProfileMenu` wired to `updateProfile` (`PATCH /users/me`) and `changePassword` (`POST /auth/change-password`).
+- **Styled Browser Console Request & Error Logging (`src/lib/api-client.ts`):**
+  - Logs every API call with color-coded status badge, method, full URL, duration (`ms`), and raw `debugError` text in DevTools while preserving friendly UI error messages.
+
+### Fixed
+- **Duplicate Keys, Loading Boundary, Comments & Strict UI Rules (`2026-12-11`):**
+  - Deduplicated `tasks` and `timeEntries` in `workspace-store.ts` (`createTask`, `startTimer`, `createManualTimeEntry`) to prevent duplicate React keys when Socket.IO events race with REST responses.
+  - Added `src/app/(app)/loading.tsx` and stabilized `TaskDetailDialog` comment fetching (`activeTaskId` dependency + live `task:comment` socket updates).
+  - Removed internal task key codes (`task.key` / `AP-101`) across UI views and displayed assignee avatars/names in task rows.
+  - Restricted `UserProfileMenu` profile editing strictly to display name and password (removing job title, department, and timezone fields).
+  - Enforced strict ownership UI gating: creator/owner-only task edits & deletion, owner-only assignee changes and time entry deletes, assignee-only status updates, and shared read-only Team Workload visibility.
+  - Switched `PermissionGuard` usages across `home`, `my-tasks`, `settings`, `top-header`, and `app-sidebar` from `mode="disable"` to `mode="hide"` so unauthorized controls are hidden instead of disabled.
+  - Removed `"Live Socket"` and `"Phase X"` development labels from `inbox`, `dashboards`, `docs`, `forms`, `goals`, `whiteboards`, and `hierarchy-workspace`.
+
+---
+
+## [0.3.0] — Real-Time Socket.IO, Inbox Direct Chat, Assignee Timers & Team Workload (`2026-12-11`)
+
+### Added
+- **Real-Time Socket.IO Client (`src/lib/socket-client.ts`, `src/components/providers/socket-sync-provider.tsx`):**
+  - Connected `socket.io-client` inside `AppShell` to automatically sync `task:created`, `task:updated`, `task:assigned`, `task:deleted`, `notification:new`, `timer:started`, `timer:stopped`, `time_entry:created`, `time_entry:deleted`, `chat:room`, and `chat:message` events in real time.
+- **Inbox Direct Chat (`src/app/(app)/inbox/page.tsx`, `src/features/workspace/services/chat-service.ts`):**
+  - Added `Messages` tab with `+` ("New message") workspace member picker dialog, inline workspace members list, 1-on-1 direct room creation (`openDirectChatRoom`), live typing indicator (`chat:typing`), and real-time Socket.IO messaging alongside `Unread` / `All` notifications and pending invitations.
+- **Task Estimates, My Tasks & Assignee-Only Timers (`quick-create-dialog.tsx`, `my-tasks/page.tsx`, `hierarchy-workspace.tsx`, `time-tracking/page.tsx`):**
+  - Added optional **Estimated time** (`hrs`/`mins` + quick presets `30m`, `1h`, `2h`, `4h`) when creating tasks in `QuickCreateDialog`.
+  - Updated `/my-tasks` to fetch fresh assigned tasks via `fetchAssignedTasks`, display estimate/logged badges, and allow assignees to start/stop live task timers inline.
+  - Restricted **Start timer** across `/time-tracking` and `/spaces` strictly to tasks assigned to the active user (`task.assigneeIds.includes(user.id)`).
+- **Team Workload View (`src/app/(app)/time-tracking/page.tsx`, `src/features/workspace/services/time-tracking-service.ts`):**
+  - Added `Team Workload` tab (visible to `OWNER`, `ADMIN`, `MANAGER` via `time:view_all`) displaying per-member open/completed task counts, estimated vs logged hours, progress bars, and live running timers.
+
+### Fixed
+- **API Client Error Sanitization (`src/lib/api-client.ts`):**
+  - Logged raw network/API errors to `console.error` while showing friendly, user-safe messages (`"Oops, sorry! Something went wrong on our end..."`) for `5xx`, network, and technical errors across all API calls.
+
+---
+
 ## [0.2.0] — Phase 05: Workspace Hierarchy (`2026-12-10`)
 
 ### Added

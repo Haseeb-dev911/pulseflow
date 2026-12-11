@@ -10,9 +10,9 @@ export default function WhiteboardsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Whiteboards"
-        description="Infinite spatial canvases for architecture mapping, sprint retrospectives, and live task embedding. Planned for Phase 3."
+        description="Infinite spatial canvases for architecture mapping, sprint retrospectives, and live task embedding."
         icon={PenTool}
-        badge="Phase 3 · Canvas"
+        badge="Canvas"
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -44,8 +44,8 @@ export default function WhiteboardsPage() {
 
       <EmptyState
         icon={Layers}
-        title="Whiteboard canvas launches in Phase 3"
-        description="This navigation shell is active in Milestone 1 so every workspace route resolves cleanly. Explore active Spaces or Docs in the meantime."
+        title="Whiteboard canvas coming soon"
+        description="Explore active Spaces or Docs while the collaborative whiteboard canvas is being prepared."
         actionLabel="Explore Spaces"
         actionHref="/spaces"
         secondaryLabel="Open Docs"

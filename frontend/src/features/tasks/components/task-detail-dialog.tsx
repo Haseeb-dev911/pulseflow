@@ -1,0 +1,907 @@
+"use client";
+
+import * as React from "react";
+import {
+  CheckSquare,
+  Clock,
+  MessageSquare,
+  Play,
+  Plus,
+  Send,
+  Square,
+  Timer,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useAuthStore } from "@/features/auth/store/auth-store";
+import { usePermissionCheck } from "@/features/permissions";
+import * as workspaceService from "@/features/workspace/services/workspace-service";
+import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
+import { getSocketClient } from "@/lib/socket-client";
+import { cn } from "@/lib/utils";
+import type { TaskPriority } from "@/types";
+import type { CommentWithAuthor } from "@/types/workspace";
+
+export interface TaskDetailDialogProps {
+  taskId: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+function formatMinutes(minutes: number): string {
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${mins}m`;
+}
+
+function formatElapsedClock(startedAtIso: string, nowMs: number): string {
+  const startMs = new Date(startedAtIso).getTime();
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return [hrs, mins, secs]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+
+export function TaskDetailDialog({
+  taskId,
+  open,
+  onOpenChange,
+}: TaskDetailDialogProps) {
+  const user = useAuthStore((state) => state.user);
+  const { role, can } = usePermissionCheck();
+
+  const activeWorkspaceId = useWorkspaceStore(
+    (state) => state.activeWorkspaceId
+  );
+  const tasks = useWorkspaceStore((state) => state.tasks);
+  const statuses = useWorkspaceStore((state) => state.statuses);
+  const spaces = useWorkspaceStore((state) => state.spaces);
+  const lists = useWorkspaceStore((state) => state.lists);
+  const members = useWorkspaceStore((state) => state.members);
+  const activeTimer = useWorkspaceStore((state) => state.activeTimer);
+
+  const updateTask = useWorkspaceStore((state) => state.updateTask);
+  const deleteTask = useWorkspaceStore((state) => state.deleteTask);
+  const toggleSubtask = useWorkspaceStore((state) => state.toggleSubtask);
+  const addSubtask = useWorkspaceStore((state) => state.addSubtask);
+  const startTimer = useWorkspaceStore((state) => state.startTimer);
+  const stopTimer = useWorkspaceStore((state) => state.stopTimer);
+
+  const task = React.useMemo(
+    () => (taskId ? tasks.find((t) => t.id === taskId) ?? null : null),
+    [taskId, tasks]
+  );
+
+  const isOwner = role === "OWNER";
+  const isCreator = Boolean(user && task && task.reporterId === user.id);
+  const isAssignedToMe = Boolean(
+    user && task && task.assigneeIds.includes(user.id)
+  );
+
+  // Strict business rules:
+  // - Only task creator (or workspace owner) can edit task details / delete task
+  // - Only workspace owner can reassign / change assignees
+  // - Only task assignee can change status (or creator/owner when unassigned)
+  // - Assignees, creator, and owner can add/view comments
+  const canEditTaskFields = can("task:update") && (isCreator || isOwner);
+  const canChangeStatus =
+    can("task:update") &&
+    Boolean(task) &&
+    (isAssignedToMe ||
+      (task!.assigneeIds.length === 0 && (isCreator || isOwner)));
+  const canChangeAssignees = can("task:assign") && isOwner;
+  const canDeleteThisTask = can("task:delete") && (isCreator || isOwner);
+  const canRunTimer = can("time:track") && isAssignedToMe;
+  const canPostComment =
+    can("comment:create") && (isAssignedToMe || isCreator || isOwner);
+
+  const isRunningThisTask = Boolean(
+    task && activeTimer && activeTimer.taskId === task.id
+  );
+  const hasOtherActiveTimer = Boolean(activeTimer) && !isRunningThisTask;
+
+  const [draftState, setDraftState] = React.useState<{
+    taskId: string;
+    title: string;
+    desc: string;
+    dueDate: string;
+    estimate: string;
+  } | null>(null);
+  const [subtaskTitle, setSubtaskTitle] = React.useState("");
+  const [commentsState, setCommentsState] = React.useState<{
+    taskId: string;
+    items: CommentWithAuthor[];
+    loading: boolean;
+  }>({ taskId: "", items: [], loading: false });
+  const [commentBody, setCommentBody] = React.useState("");
+  const [savingDetails, setSavingDetails] = React.useState(false);
+  const [timerBusy, setTimerBusy] = React.useState(false);
+  const [deletingTask, setDeletingTask] = React.useState(false);
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+
+  const titleDraft =
+    task && draftState?.taskId === task.id
+      ? draftState.title
+      : (task?.title ?? "");
+  const descDraft =
+    task && draftState?.taskId === task.id
+      ? draftState.desc
+      : (task?.description ?? "");
+  const dueDateDraft =
+    task && draftState?.taskId === task.id
+      ? draftState.dueDate
+      : task?.dueDate
+        ? task.dueDate.slice(0, 10)
+        : "";
+  const estimateDraft =
+    task && draftState?.taskId === task.id
+      ? draftState.estimate
+      : task?.estimatedMinutes !== undefined && task?.estimatedMinutes !== null
+        ? String(task.estimatedMinutes)
+        : "";
+
+  const updateDraft = (
+    patch: Partial<{
+      title: string;
+      desc: string;
+      dueDate: string;
+      estimate: string;
+    }>
+  ) => {
+    if (!task) return;
+    setDraftState({
+      taskId: task.id,
+      title: patch.title ?? titleDraft,
+      desc: patch.desc ?? descDraft,
+      dueDate: patch.dueDate ?? dueDateDraft,
+      estimate: patch.estimate ?? estimateDraft,
+    });
+  };
+
+  const comments =
+    task && commentsState.taskId === task.id ? commentsState.items : [];
+  const loadingComments =
+    Boolean(task) &&
+    commentsState.taskId === task?.id &&
+    commentsState.loading;
+
+  const activeTaskId = task?.id ?? null;
+
+  // Load comments asynchronously when dialog opens for a task
+  React.useEffect(() => {
+    if (!open || !activeTaskId || !activeWorkspaceId) {
+      return;
+    }
+    let cancelled = false;
+    void workspaceService
+      .getTaskComments(activeWorkspaceId, activeTaskId)
+      .then((list) => {
+        if (!cancelled) {
+          setCommentsState({
+            taskId: activeTaskId,
+            items: list,
+            loading: false,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCommentsState({
+            taskId: activeTaskId,
+            items: [],
+            loading: false,
+          });
+        }
+      });
+
+    const socket = getSocketClient();
+    const handleLiveComment = (payload: {
+      taskId?: string;
+      comment?: CommentWithAuthor;
+    }) => {
+      if (payload?.taskId !== activeTaskId || !payload.comment) return;
+      setCommentsState((prev) => {
+        const currentItems =
+          prev.taskId === activeTaskId ? prev.items : [];
+        if (currentItems.some((c) => c.id === payload.comment!.id)) {
+          return prev;
+        }
+        return {
+          taskId: activeTaskId,
+          items: [...currentItems, payload.comment!],
+          loading: false,
+        };
+      });
+    };
+    socket.on("task:comment", handleLiveComment);
+
+    return () => {
+      cancelled = true;
+      socket.off("task:comment", handleLiveComment);
+    };
+  }, [open, activeTaskId, activeWorkspaceId]);
+
+  React.useEffect(() => {
+    if (!isRunningThisTask) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isRunningThisTask]);
+
+  if (!task) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Task unavailable</DialogTitle>
+            <DialogDescription>
+              This task may have been archived or deleted.
+            </DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const space = spaces.find((s) => s.id === task.spaceId);
+  const list = lists.find((l) => l.id === task.listId);
+  const currentStatus = statuses.find((s) => s.id === task.statusId);
+  const reporter = members.find((m) => m.userId === task.reporterId)?.user;
+  const workspaceUsers = members
+    .map((m) => m.user)
+    .filter((u): u is NonNullable<typeof u> => Boolean(u));
+  const assignedUsers = Array.from(new Set(task.assigneeIds))
+    .map((id) => workspaceUsers.find((u) => u.id === id))
+    .filter((u): u is NonNullable<typeof u> => Boolean(u));
+
+  const handleStatusChange = async (statusId: string) => {
+    if (!canChangeStatus) return;
+    try {
+      await updateTask(task.id, { statusId });
+      const next = statuses.find((s) => s.id === statusId);
+      toast.success(`Status updated to ${next?.name ?? "selected status"}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update task status."
+      );
+    }
+  };
+
+  const handlePriorityChange = async (priority: TaskPriority) => {
+    if (!canEditTaskFields) return;
+    try {
+      await updateTask(task.id, { priority });
+      toast.success(`Priority set to ${priority}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update priority."
+      );
+    }
+  };
+
+  const handleToggleAssignee = async (memberUserId: string) => {
+    if (!canChangeAssignees) return;
+    const isAssigned = task.assigneeIds.includes(memberUserId);
+    const nextIds = isAssigned
+      ? task.assigneeIds.filter((id) => id !== memberUserId)
+      : [...task.assigneeIds, memberUserId];
+    try {
+      await updateTask(task.id, { assigneeIds: nextIds });
+      toast.success(isAssigned ? "Assignee removed" : "Assignee added");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update assignees."
+      );
+    }
+  };
+
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditTaskFields) return;
+    const trimmedTitle = titleDraft.trim();
+    if (!trimmedTitle) {
+      toast.error("Task title cannot be empty.");
+      return;
+    }
+
+    const parsedEstimate = Number.parseInt(estimateDraft, 10);
+    const nextEstimated =
+      estimateDraft.trim() === ""
+        ? undefined
+        : Number.isFinite(parsedEstimate) && parsedEstimate >= 0
+          ? parsedEstimate
+          : undefined;
+
+    setSavingDetails(true);
+    try {
+      await updateTask(task.id, {
+        title: trimmedTitle,
+        description: descDraft,
+        dueDate: dueDateDraft
+          ? new Date(`${dueDateDraft}T17:00:00.000Z`).toISOString()
+          : null,
+        ...(nextEstimated !== undefined
+          ? { estimatedMinutes: nextEstimated }
+          : {}),
+      });
+      toast.success("Task details saved");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save task details."
+      );
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleStartTimer = async () => {
+    if (!canRunTimer) return;
+    setTimerBusy(true);
+    try {
+      setNowMs(Date.now());
+      await startTimer({ taskId: task.id });
+      toast.success(`Timer started on "${task.title}"`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not start timer."
+      );
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+
+  const handleStopTimer = async () => {
+    if (!activeTimer) return;
+    setTimerBusy(true);
+    try {
+      const stopped = await stopTimer(activeTimer.id);
+      toast.success(
+        `Timer stopped (${formatMinutes(stopped.durationMinutes)} logged)`
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not stop timer."
+      );
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+
+  const handleAddSubtask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditTaskFields || !subtaskTitle.trim()) return;
+    try {
+      await addSubtask(task.id, subtaskTitle.trim());
+      setSubtaskTitle("");
+      toast.success("Subtask added");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not add subtask."
+      );
+    }
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canPostComment || !activeWorkspaceId || !commentBody.trim()) return;
+    try {
+      const created = await workspaceService.createTaskComment(
+        activeWorkspaceId,
+        task.id,
+        commentBody.trim()
+      );
+      setCommentsState((prev) => {
+        const currentItems = prev.taskId === task.id ? prev.items : [];
+        if (currentItems.some((c) => c.id === created.id)) return prev;
+        return {
+          taskId: task.id,
+          items: [...currentItems, created],
+          loading: false,
+        };
+      });
+      setCommentBody("");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not post comment."
+      );
+    }
+  };
+
+  const handleDeleteTask = async () => {
+    if (!canDeleteThisTask) return;
+    setDeletingTask(true);
+    try {
+      await deleteTask(task.id);
+      toast.success(`Deleted "${task.title}"`);
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete task."
+      );
+    } finally {
+      setDeletingTask(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {space && <span>{space.name}</span>}
+              {list && (
+                <>
+                  <span>/</span>
+                  <span className="font-medium text-foreground">
+                    {list.name}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {canRunTimer && (
+                isRunningThisTask && activeTimer ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={timerBusy}
+                    onClick={() => void handleStopTimer()}
+                    className="gap-1.5 font-mono"
+                  >
+                    <Square className="size-3.5" />
+                    <span>
+                      Stop ({formatElapsedClock(activeTimer.startedAt, nowMs)})
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={hasOtherActiveTimer || timerBusy}
+                    title={
+                      hasOtherActiveTimer
+                        ? "Stop your running timer before starting another"
+                        : "Start timer on this task"
+                    }
+                    onClick={() => void handleStartTimer()}
+                    className="gap-1.5"
+                  >
+                    <Play className="size-3.5" />
+                    <span>Start timer</span>
+                  </Button>
+                )
+              )}
+
+              {canDeleteThisTask && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={deletingTask}
+                  aria-label="Delete task"
+                  title="Delete task"
+                  onClick={() => void handleDeleteTask()}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <DialogTitle className="text-lg leading-snug">
+            {task.title}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Created by {reporter?.name ?? "Workspace member"} on{" "}
+            {new Date(task.createdAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+            {task.loggedMinutes > 0 &&
+              ` · Logged: ${formatMinutes(task.loggedMinutes)}`}
+            {task.estimatedMinutes !== undefined &&
+              task.estimatedMinutes > 0 &&
+              ` · Estimate: ${formatMinutes(task.estimatedMinutes)}`}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-5 pt-1">
+          {/* Status & Priority Controls */}
+          <div className="grid gap-3 rounded-xl border border-border bg-muted/25 p-3.5 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Status</Label>
+              {canChangeStatus ? (
+                <Select
+                  value={task.statusId}
+                  onValueChange={(v) => void handleStatusChange(v)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statuses.map((st) => (
+                      <SelectItem key={st.id} value={st.id}>
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className="size-2 rounded-full"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          <span>{st.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="flex h-9 items-center">
+                  {currentStatus && (
+                    <Badge variant="outline" className="gap-1.5">
+                      <span
+                        className="size-2 rounded-full"
+                        style={{ backgroundColor: currentStatus.color }}
+                      />
+                      <span>{currentStatus.name}</span>
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs">Priority</Label>
+              {canEditTaskFields ? (
+                <Select
+                  value={task.priority}
+                  onValueChange={(v) =>
+                    void handlePriorityChange(v as TaskPriority)
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="URGENT">Urgent</SelectItem>
+                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="NORMAL">Normal</SelectItem>
+                    <SelectItem value="LOW">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="flex h-9 items-center">
+                  <Badge variant="secondary" className="font-mono">
+                    {task.priority}
+                  </Badge>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Assignees */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="flex items-center gap-1.5 text-xs">
+                <UserPlus className="size-3.5 text-muted-foreground" />
+                <span>Assigned to</span>
+              </Label>
+              <span className="text-[11px] text-muted-foreground">
+                {assignedUsers.length} assigned
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {canChangeAssignees ? (
+                workspaceUsers.map((memberUser) => {
+                  const selected = task.assigneeIds.includes(memberUser.id);
+                  return (
+                    <button
+                      key={memberUser.id}
+                      type="button"
+                      onClick={() => void handleToggleAssignee(memberUser.id)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                        selected
+                          ? "border-primary bg-primary/10 font-medium text-foreground"
+                          : "border-border bg-card text-muted-foreground hover:bg-muted/60"
+                      )}
+                    >
+                      <Avatar className="size-4">
+                        <AvatarFallback
+                          className="text-[8px] font-semibold text-white"
+                          style={{ backgroundColor: memberUser.avatarColor }}
+                        >
+                          {memberUser.initials}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span>{memberUser.name}</span>
+                    </button>
+                  );
+                })
+              ) : assignedUsers.length === 0 ? (
+                <span className="text-xs text-muted-foreground">
+                  Unassigned
+                </span>
+              ) : (
+                assignedUsers.map((u) => (
+                  <Badge key={u.id} variant="secondary" className="gap-1.5">
+                    <Avatar className="size-4">
+                      <AvatarFallback
+                        className="text-[8px] font-semibold text-white"
+                        style={{ backgroundColor: u.avatarColor }}
+                      >
+                        {u.initials}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span>{u.name}</span>
+                  </Badge>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Editable Title, Description, Due Date & Estimate (Creator or Owner only) */}
+          {canEditTaskFields ? (
+            <form
+              onSubmit={handleSaveDetails}
+              className="space-y-3 rounded-xl border border-border p-4"
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="td-title" className="text-xs">
+                  Title
+                </Label>
+                <Input
+                  id="td-title"
+                  value={titleDraft}
+                  onChange={(e) => updateDraft({ title: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="td-desc" className="text-xs">
+                  Description
+                </Label>
+                <textarea
+                  id="td-desc"
+                  rows={3}
+                  value={descDraft}
+                  onChange={(e) => updateDraft({ desc: e.target.value })}
+                  placeholder="Add acceptance criteria, links, or notes..."
+                  className="flex min-h-[76px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="td-due" className="text-xs">
+                    Due date
+                  </Label>
+                  <Input
+                    id="td-due"
+                    type="date"
+                    value={dueDateDraft}
+                    onChange={(e) => updateDraft({ dueDate: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="td-est" className="text-xs">
+                    Estimated time (minutes)
+                  </Label>
+                  <Input
+                    id="td-est"
+                    type="number"
+                    min={0}
+                    value={estimateDraft}
+                    onChange={(e) => updateDraft({ estimate: e.target.value })}
+                    placeholder="Optional"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clock className="size-3.5" />
+                  <span>Logged: {formatMinutes(task.loggedMinutes)}</span>
+                  {isRunningThisTask && activeTimer && (
+                    <span className="inline-flex items-center gap-1 font-mono text-primary">
+                      <Timer className="size-3 animate-pulse" />
+                      running
+                    </span>
+                  )}
+                </span>
+                <Button type="submit" size="sm" disabled={savingDetails}>
+                  {savingDetails ? "Saving..." : "Save details"}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-border p-4">
+              <p className="text-xs font-medium text-muted-foreground">
+                Description
+              </p>
+              <p className="whitespace-pre-wrap text-sm text-foreground">
+                {task.description || "No description provided."}
+              </p>
+              {task.dueDate && (
+                <p className="text-xs text-muted-foreground">
+                  Due:{" "}
+                  {new Date(task.dueDate).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Subtasks */}
+          <div className="space-y-2.5 rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between">
+              <Label className="flex items-center gap-1.5 text-xs">
+                <CheckSquare className="size-3.5 text-muted-foreground" />
+                <span>
+                  Subtasks (
+                  {task.subtasks.filter((st) => st.completed).length}/
+                  {task.subtasks.length})
+                </span>
+              </Label>
+            </div>
+
+            {task.subtasks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No subtasks yet.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {task.subtasks.map((st) => (
+                  <div
+                    key={st.id}
+                    className="flex items-center gap-2.5 rounded-lg px-2 py-1 hover:bg-muted/40"
+                  >
+                    {canEditTaskFields && (
+                      <Checkbox
+                        checked={st.completed}
+                        onCheckedChange={() =>
+                          void toggleSubtask(task.id, st.id)
+                        }
+                        aria-label={`Toggle subtask ${st.title}`}
+                      />
+                    )}
+                    <span
+                      className={cn(
+                        "text-xs text-foreground",
+                        st.completed && "line-through text-muted-foreground"
+                      )}
+                    >
+                      {st.title}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canEditTaskFields && (
+              <form onSubmit={handleAddSubtask} className="flex gap-2 pt-1">
+                <Input
+                  value={subtaskTitle}
+                  onChange={(e) => setSubtaskTitle(e.target.value)}
+                  placeholder="Add a subtask..."
+                  className="h-8 text-xs"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={!subtaskTitle.trim()}
+                >
+                  <Plus className="size-3.5" />
+                  <span>Add</span>
+                </Button>
+              </form>
+            )}
+          </div>
+
+          {/* Comments */}
+          <div className="space-y-3 rounded-xl border border-border p-4">
+            <Label className="flex items-center gap-1.5 text-xs">
+              <MessageSquare className="size-3.5 text-muted-foreground" />
+              <span>Comments ({comments.length})</span>
+            </Label>
+
+            {loadingComments ? (
+              <p className="text-xs text-muted-foreground">
+                Loading comments...
+              </p>
+            ) : comments.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No comments yet.</p>
+            ) : (
+              <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1">
+                {comments.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-start gap-2.5 rounded-lg bg-muted/40 p-2.5"
+                  >
+                    <Avatar className="size-6 shrink-0">
+                      <AvatarFallback
+                        className="text-[9.5px] font-semibold text-white"
+                        style={{
+                          backgroundColor: c.author?.avatarColor ?? "#6366F1",
+                        }}
+                      >
+                        {c.author?.initials ?? "PF"}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-medium text-foreground">
+                          {c.author?.name ?? "Member"}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {new Date(c.createdAt).toLocaleString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 whitespace-pre-wrap text-xs text-foreground">
+                        {c.body}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canPostComment && (
+              <form onSubmit={handleAddComment} className="flex gap-2">
+                <Input
+                  value={commentBody}
+                  onChange={(e) => setCommentBody(e.target.value)}
+                  placeholder="Write a comment..."
+                  className="h-8 text-xs"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!commentBody.trim()}
+                >
+                  <Send className="size-3.5" />
+                  <span>Post</span>
+                </Button>
+              </form>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

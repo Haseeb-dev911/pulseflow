@@ -1,0 +1,115 @@
+# Database Design — PulseFlow Backend
+
+## 1. Overview
+
+PulseFlow uses **MongoDB** (MongoDB Atlas Replica Set in production, `MongoMemoryReplSet` in automated tests) accessed through **Mongoose 9** (`strictQuery: true`, `maxPoolSize: 20`, `serverSelectionTimeoutMS: 10000`).
+
+The schema spans **26 collections** across five logical domains:
+- **Identity & Auth (4):** `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
+- **Workspace & Collaboration (4):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `teams`
+- **Hierarchy & Configuration (5):** `spaces`, `folders`, `lists`, `custom_statuses`, `custom_fields`
+- **Task Execution & Time Tracking (6):** `tasks`, `subtasks`, `task_dependencies`, `comments`, `attachments`, `time_entries`
+- **Engagement, Audit & Analytics (7):** `activity_logs`, `notifications`, `documents`, `goals`, `forms`, `form_submissions`, `dashboards`
+
+---
+
+## 2. Global Design Invariants
+
+1. **Multi-Tenancy Isolation:**
+   - All 22 workspace-owned collections store a required, indexed `workspaceId: ObjectId`.
+   - Every repository query filters explicitly by `{ workspaceId, ... }`—never by `_id` alone.
+   - `User` stores no authorization role; effective role is always read from `WorkspaceMembership` (`{ workspaceId, userId, inviteStatus: "ACTIVE" }`).
+
+2. **Zero Unbounded Arrays:**
+   - High-cardinality child entities (`Subtask`, `TaskDependency`, `Comment`, `Attachment`, `TimeEntry`, `ActivityLog`, `Notification`, `FormSubmission`) live in **standalone collections** rather than growing parent documents toward MongoDB's 16 MB BSON limit.
+   - Bounded embedded arrays enforce schema-level validators:
+     - `Workspace.defaultStatusIds` <= 25
+     - `WorkspaceInvitation.teamIds` <= 20
+     - `Team.memberIds` <= 200
+     - `Space.memberIds` <= 500, `Space.statusIds` <= 25
+     - `List.statusIds` <= 25
+     - `Task.assigneeIds` <= 25, `Task.tags` <= 25, `Task.customFieldValues` <= 50
+     - `Comment.mentions` <= 25
+     - `CustomField.options` <= 50
+     - `Document.tags` <= 20, `Document.collaboratorIds` <= 100
+     - `Goal.keyResults` <= 20, `Goal.linkedTaskIds` <= 50
+     - `Form.fields` <= 50, `FormSubmission.answers` <= 50
+     - `Dashboard.widgets` <= 30
+
+3. **Cross-Workspace ObjectId Consistency:**
+   - Before writing references (`spaceId`, `folderId`, `listId`, `statusId`, `assigneeIds`, `dependsOnTaskId`, `teamId`, `leadId`, `memberIds`, `targetListId`, `linkedTaskIds`, `mentions`, `parentDocId`, `customFieldValues[].fieldId`), services verify all targets exist in the exact same `workspaceId` (and matching `spaceId`/`folderId` hierarchy). Violations fail with `400 CROSS_TENANT_REFERENCE`.
+
+4. **Immutable Audit Trail (`activity_logs`):**
+   - `ActivityLogSchema` registers Mongoose `pre` hooks on `updateOne`, `updateMany`, `findOneAndUpdate`, `replaceOne`, `deleteOne`, `deleteMany`, and `findOneAndDelete` (both query and document middleware) to throw an immutability error.
+
+---
+
+## 3. Complete Index Strategy Across All 26 Collections
+
+| Collection | Indexes | Type / Purpose |
+| :--- | :--- | :--- |
+| `users` | `{ email: 1 }` | **Unique** login & signup lookup |
+| | `{ status: 1 }` | Account status filtering |
+| `refresh_tokens` | `{ tokenHash: 1 }` | **Unique** SHA-256 token lookup |
+| | `{ userId: 1, revokedAt: 1 }` | Active session lookup & bulk revocation |
+| | `{ familyId: 1 }` | Rotation chain & reuse-detection revocation |
+| | `{ expiresAt: 1 }` (`expireAfterSeconds: 2592000`) | **TTL** cleanup 30 days after expiry (retains history for reuse detection) |
+| `email_verification_tokens` | `{ tokenHash: 1 }` | **Unique** link token lookup |
+| | `{ userId: 1, createdAt: -1 }` | Latest token / invalidation query |
+| | `{ expiresAt: 1 }` (`expireAfterSeconds: 86400`) | **TTL** cleanup 24h after expiry |
+| `password_reset_tokens` | `{ tokenHash: 1 }` | **Unique** reset token lookup |
+| | `{ userId: 1, createdAt: -1 }` | Invalidation query |
+| | `{ expiresAt: 1 }` (`expireAfterSeconds: 86400`) | **TTL** cleanup 24h after expiry |
+| `workspaces` | `{ slug: 1 }` | **Unique** workspace slug lookup |
+| | `{ ownerId: 1 }` | Owner workspace lookup |
+| | `{ isArchived: 1 }` | Active workspace filtering |
+| `workspace_memberships` | `{ workspaceId: 1, userId: 1 }` | **Unique** single membership per user/workspace |
+| | `{ userId: 1, inviteStatus: 1 }` | User workspace list (`GET /workspaces`) |
+| | `{ workspaceId: 1, role: 1, inviteStatus: 1 }` | Filtered roster & role queries |
+| `workspace_invitations` | `{ tokenHash: 1 }` | **Unique** invitation token lookup |
+| | `{ workspaceId: 1, email: 1 }` (`partialFilterExpression: { status: "PENDING" }`) | **Partial Unique** prevents duplicate pending invites per email/workspace |
+| | `{ email: 1, status: 1, expiresAt: 1 }` | User pending invitations & `/auth/me` count |
+| `teams` | `{ workspaceId: 1, name: 1 }` | **Unique** team name per workspace |
+| | `{ workspaceId: 1, leadId: 1 }` | `MANAGER` led-team time-tracking scope |
+| | `{ workspaceId: 1, memberIds: 1 }` | User team membership derivation |
+| `spaces` | `{ workspaceId: 1, isArchived: 1, order: 1 }` | Ordered workspace space tree |
+| | `{ workspaceId: 1, memberIds: 1 }` | Private space member lookup/cleanup |
+| `folders` | `{ workspaceId: 1, spaceId: 1, isArchived: 1, order: 1 }` | Ordered space folder tree |
+| `lists` | `{ workspaceId: 1, spaceId: 1, folderId: 1, isArchived: 1, order: 1 }` | Ordered folder/root list tree |
+| `custom_statuses` | `{ workspaceId: 1, spaceId: 1, order: 1 }` | Ordered workspace/space statuses |
+| `custom_fields` | `{ workspaceId: 1, spaceId: 1 }` | Workspace/space custom field definitions |
+| `tasks` | `{ workspaceId: 1, key: 1 }` | **Unique** task key (`PF-101`) per workspace |
+| | `{ workspaceId: 1, listId: 1, isArchived: 1, statusId: 1, order: 1 }` | Board/list task queries |
+| | `{ workspaceId: 1, spaceId: 1, isArchived: 1 }` | Space-scoped task queries & snapshot |
+| | `{ workspaceId: 1, assigneeIds: 1, dueDate: 1 }` | Assignee & due-date filters |
+| | `{ workspaceId: 1, title: "text", key: "text", tags: "text" }` | **Text** search index |
+| `subtasks` | `{ workspaceId: 1, taskId: 1, order: 1 }` | Batch subtask hydration |
+| `task_dependencies` | `{ workspaceId: 1, taskId: 1, dependsOnTaskId: 1 }` | **Unique** edge deduplication |
+| | `{ workspaceId: 1, dependsOnTaskId: 1 }` | Reverse dependency lookup & cleanup |
+| `comments` | `{ workspaceId: 1, taskId: 1, createdAt: 1 }` | Chronological task comments |
+| | `{ workspaceId: 1, createdAt: -1 }` | Recent workspace comments feed |
+| `attachments` | `{ workspaceId: 1, taskId: 1, uploadedAt: -1 }` | Task attachments list |
+| `time_entries` | `{ workspaceId: 1, userId: 1, startedAt: -1 }` | User time logs |
+| | `{ workspaceId: 1, taskId: 1, startedAt: -1 }` | Task time logs & `loggedMinutes` aggregation |
+| | `{ workspaceId: 1, userId: 1 }` (`partialFilterExpression: { endedAt: null }`) | **Partial Unique** enforces max 1 active timer per user/workspace at DB level |
+| `activity_logs` | `{ workspaceId: 1, createdAt: -1 }` | Workspace activity feed |
+| | `{ workspaceId: 1, entityType: 1, entityId: 1, createdAt: -1 }` | Entity-filtered activity feed |
+| `notifications` | `{ recipientId: 1, workspaceId: 1, isArchived: 1, isRead: 1, createdAt: -1 }` | Recipient workspace inbox |
+| | `{ recipientId: 1, isRead: 1, createdAt: -1 }` | Unread recipient notifications |
+| `documents` | `{ workspaceId: 1, spaceId: 1, updatedAt: -1 }` | Space-filtered docs list |
+| | `{ workspaceId: 1, title: "text", excerpt: "text", tags: "text" }` | **Text** search index |
+| `goals` | `{ workspaceId: 1, spaceId: 1, status: 1 }` | Filtered workspace/space goals |
+| `forms` | `{ workspaceId: 1, spaceId: 1, isActive: 1 }` | Active workspace/space forms |
+| `form_submissions` | `{ workspaceId: 1, formId: 1, createdAt: -1 }` | Paginated submissions per form |
+| `dashboards` | `{ workspaceId: 1, createdById: 1, isShared: 1 }` | Shared & personal user dashboards |
+
+---
+
+## 4. Query, Projection & Pagination Strategies
+
+- **Pagination Bounds (`shared/utils/pagination.ts`):** All paginated endpoints (`members`, `tasks`, `time-entries`, `notifications`, `activity-logs`, `forms/:id/submissions`) parse `page >= 1` and clamp `limit` to `1..100` (default `20`), returning `PaginationMeta { page, limit, total, totalPages }`. Search clamps `limit` to `1..50` (default `10`).
+- **Selective Field Suppression:** `User.passwordHash` and `Attachment.storageKey` define `select: false` in Mongoose schemas and are fetched only via explicit `.select("+passwordHash")` / `.select("+storageKey")` in auth/download paths.
+- **Lean Projections & Batch Hydration:**
+  - `taskRepository.findDependenciesByTaskIds` uses `.lean()`, and `TaskService.hydrateTasks()` fetches subtasks and dependencies for an entire page/snapshot in 2 parallel `$in` queries (avoiding N+1 queries).
+  - `CommentService.listRecentWorkspaceComments()`, `TimeEntryService.getLedTeamUserIds()`, `SpaceService.cascadeDeleteSpaceChildren()`, `FolderService`, and `ListService` use `.lean()` with narrow field projections (`{ _id: 1, key: 1, title: 1 }`, `{ leadId: 1, memberIds: 1 }`) for internal joins and cascades.
+  - `TimeEntryRepository.recomputeTaskLoggedMinutes()` executes a MongoDB aggregation `$group` sum (`$match: { workspaceId, taskId, endedAt: { $ne: null } }`) inside the active session/transaction to keep `Task.loggedMinutes` exact.

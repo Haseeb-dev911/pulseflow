@@ -21,7 +21,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { getDevUsers } from "@/features/auth/services/auth-service";
 import { usePermissionCheck } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
@@ -77,8 +76,6 @@ export function GlobalSearchDialog({
   const setActiveSpace = useWorkspaceStore((state) => state.setActiveSpace);
   const setActiveList = useWorkspaceStore((state) => state.setActiveList);
 
-  const devUsers = React.useMemo(() => getDevUsers(), []);
-
   const handleOpenChange = React.useCallback(
     (nextOpen: boolean) => {
       if (!nextOpen) {
@@ -99,7 +96,6 @@ export function GlobalSearchDialog({
         const matches =
           !q ||
           task.title.toLowerCase().includes(q) ||
-          task.key.toLowerCase().includes(q) ||
           task.tags.some((tag) => tag.toLowerCase().includes(q));
         if (matches) {
           const status = statuses.find((s) => s.id === task.statusId);
@@ -108,7 +104,7 @@ export function GlobalSearchDialog({
             id: `task-${task.id}`,
             group: "Tasks",
             title: task.title,
-            subtitle: `${task.key}${list ? ` in ${list.name}` : ""}`,
+            subtitle: list ? `in ${list.name}` : "Task",
             badge: status?.name ?? task.priority,
             href: `/spaces?spaceId=${task.spaceId}&listId=${task.listId}&taskId=${task.id}`,
             color: status?.color,
@@ -201,7 +197,7 @@ export function GlobalSearchDialog({
 
     if (can("member:view")) {
       for (const member of members) {
-        const user = devUsers.find((u) => u.id === member.userId);
+        const user = member.user;
         if (!user) continue;
         const matches =
           !q ||
@@ -228,7 +224,7 @@ export function GlobalSearchDialog({
       return items.slice(0, 10);
     }
     return items.slice(0, 18);
-  }, [query, can, tasks, statuses, lists, spaces, folders, docs, members, devUsers]);
+  }, [query, can, tasks, statuses, lists, spaces, folders, docs, members]);
 
   const handleSelect = (item: SearchResultItem) => {
     if (item.id.startsWith("space-")) {

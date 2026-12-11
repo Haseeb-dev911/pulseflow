@@ -21,12 +21,22 @@ import type {
   WorkspaceMember,
   WorkspacePlan,
 } from "@/types";
+import type { CommentWithAuthor } from "@/types/workspace";
 
 export interface CreateWorkspaceInput {
   name: string;
+  slug?: string;
   description?: string;
   plan?: WorkspacePlan;
   logoColor?: string;
+  initialSpace?: {
+    name?: string;
+    color?: string;
+    icon?: string;
+  };
+  initialList?: {
+    name?: string;
+  };
 }
 
 export type UpdateWorkspaceInput = Partial<
@@ -43,7 +53,10 @@ export interface CreateSpaceInput {
   color?: string;
   icon?: string;
   isPrivate?: boolean;
+  memberIds?: string[];
   defaultView?: ViewType;
+  statusIds?: string[];
+  order?: number;
 }
 
 export type UpdateSpaceInput = Partial<
@@ -69,6 +82,8 @@ export interface CreateFolderInput {
   name: string;
   description?: string;
   color?: string;
+  isCollapsed?: boolean;
+  order?: number;
 }
 
 export type UpdateFolderInput = Partial<
@@ -88,17 +103,19 @@ export type UpdateFolderInput = Partial<
 export interface CreateListInput {
   workspaceId: string;
   spaceId: string;
-  folderId?: string;
+  folderId?: string | null;
   name: string;
   description?: string;
   color?: string;
   defaultView?: ViewType;
+  statusIds?: string[];
+  order?: number;
 }
 
 export interface UpdateListInput {
   name?: string;
-  description?: string;
-  color?: string;
+  description?: string | null;
+  color?: string | null;
   spaceId?: string;
   /** Pass `null` explicitly to move a List to the Space root (no parent Folder). */
   folderId?: string | null;
@@ -115,11 +132,15 @@ export interface CreateCustomStatusInput {
   name: string;
   color: string;
   category: StatusCategory;
+  order?: number;
+  isDefault?: boolean;
 }
 
 export type UpdateCustomStatusInput = Partial<
   Pick<CustomStatus, "name" | "color" | "category" | "order" | "isDefault">
->;
+> & {
+  spaceId?: string | null;
+};
 
 export interface CreateCustomFieldInput {
   workspaceId: string;
@@ -134,14 +155,16 @@ export interface CreateCustomFieldInput {
 export type UpdateCustomFieldInput = Partial<
   Pick<
     CustomField,
-    "name" | "type" | "description" | "required" | "options" | "spaceId"
+    "name" | "type" | "description" | "required" | "options"
   >
->;
+> & {
+  spaceId?: string | null;
+};
 
 export interface CreateTaskInput {
   workspaceId: string;
-  spaceId: string;
-  folderId?: string;
+  spaceId?: string;
+  folderId?: string | null;
   listId: string;
   title: string;
   description?: string;
@@ -150,8 +173,10 @@ export interface CreateTaskInput {
   assigneeIds?: string[];
   tags?: string[];
   dueDate?: string;
+  startDate?: string;
   estimatedMinutes?: number;
   storyPoints?: number;
+  order?: number;
 }
 
 export type UpdateTaskInput = Partial<
@@ -163,25 +188,76 @@ export type UpdateTaskInput = Partial<
     | "priority"
     | "assigneeIds"
     | "tags"
-    | "dueDate"
-    | "startDate"
     | "estimatedMinutes"
     | "loggedMinutes"
     | "storyPoints"
     | "subtasks"
     | "listId"
-    | "folderId"
+    | "spaceId"
+    | "customFieldValues"
     | "isArchived"
     | "order"
   >
->;
+> & {
+  folderId?: string | null;
+  dueDate?: string | null;
+  startDate?: string | null;
+};
 
 export interface InviteMemberInput {
   workspaceId: string;
-  userId: string;
-  role: Role;
+  email: string;
+  role: Exclude<Role, "OWNER">;
   teamIds?: string[];
-  invitedById: string;
+}
+
+export interface CreateTeamInput {
+  name: string;
+  description?: string;
+  color?: string;
+  leadId: string;
+  memberIds?: string[];
+}
+
+export interface UpdateTeamInput {
+  name?: string;
+  description?: string;
+  color?: string;
+  leadId?: string;
+  memberIds?: string[];
+}
+
+export interface ListTimeEntriesQuery {
+  userId?: string;
+  taskId?: string;
+  from?: string;
+  to?: string;
+  billable?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+export interface StartTimerInput {
+  taskId: string;
+  description?: string;
+  billable?: boolean;
+}
+
+export interface CreateManualTimeEntryInput {
+  taskId: string;
+  description?: string;
+  startedAt?: string;
+  endedAt?: string;
+  durationMinutes?: number;
+  billable?: boolean;
+}
+
+export interface UpdateTimeEntryInput {
+  description?: string;
+  startedAt?: string;
+  endedAt?: string;
+  durationMinutes?: number;
+  billable?: boolean;
 }
 
 export interface WorkspaceSnapshot {
@@ -199,4 +275,5 @@ export interface WorkspaceSnapshot {
   goals: Goal[];
   forms: Form[];
   dashboards: Dashboard[];
+  recentComments?: CommentWithAuthor[];
 }

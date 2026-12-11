@@ -10,7 +10,10 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  Square,
+  Timer,
 } from "lucide-react";
+import { toast } from "sonner";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +22,21 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { getAppRouteMeta } from "@/features/navigation/hooks/use-navigation-state";
+import { PermissionGuard } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { NotificationsPopover } from "./notifications-popover";
 import { UserProfileMenu } from "./user-profile-menu";
+
+function formatElapsedClock(startedAtIso: string, nowMs: number): string {
+  const startMs = new Date(startedAtIso).getTime();
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return [hrs, mins, secs]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
 
 interface BreadcrumbSegment {
   label: string;
@@ -52,6 +67,22 @@ export function TopHeader({
   );
   const spaces = useWorkspaceStore((state) => state.spaces);
   const lists = useWorkspaceStore((state) => state.lists);
+  const tasks = useWorkspaceStore((state) => state.tasks);
+  const activeTimer = useWorkspaceStore((state) => state.activeTimer);
+  const stopTimer = useWorkspaceStore((state) => state.stopTimer);
+
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  const [stoppingTimer, setStoppingTimer] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!activeTimer) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeTimer]);
+
+  const activeTimerTask = activeTimer
+    ? tasks.find((t) => t.id === activeTimer.taskId)
+    : undefined;
 
   const activeWorkspace = React.useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId),
@@ -169,6 +200,48 @@ export function TopHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {activeTimer && (
+          <div className="flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 py-1 pl-2.5 pr-1 text-xs">
+            <Timer className="size-3.5 animate-pulse text-primary" />
+            {activeTimerTask && (
+              <span className="hidden max-w-28 truncate font-medium text-foreground md:inline">
+                {activeTimerTask.title}
+              </span>
+            )}
+            <span className="font-mono font-semibold tabular-nums text-primary">
+              {formatElapsedClock(activeTimer.startedAt, nowMs)}
+            </span>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="destructive"
+              className="size-6 rounded-full"
+              disabled={stoppingTimer}
+              title="Stop active timer"
+              aria-label="Stop active timer"
+              onClick={async () => {
+                setStoppingTimer(true);
+                try {
+                  const stopped = await stopTimer(activeTimer.id);
+                  toast.success(
+                    `Timer stopped (${stopped.durationMinutes}m logged)`
+                  );
+                } catch (err) {
+                  toast.error(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not stop timer."
+                  );
+                } finally {
+                  setStoppingTimer(false);
+                }
+              }}
+            >
+              <Square className="size-2.5" />
+            </Button>
+          </div>
+        )}
+
         <Button
           type="button"
           variant="outline"
@@ -186,20 +259,31 @@ export function TopHeader({
           </kbd>
         </Button>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              size="icon-sm"
-              onClick={onOpenQuickCreate}
-              aria-label="Quick create"
-              className="size-8"
-            >
-              <Plus className="size-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Quick create</TooltipContent>
-        </Tooltip>
+        <PermissionGuard
+          permissions={[
+            "task:create",
+            "list:create",
+            "folder:create",
+            "space:create",
+          ]}
+          requireAll={false}
+          mode="hide"
+        >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="icon-sm"
+                onClick={onOpenQuickCreate}
+                aria-label="Quick create"
+                className="size-8"
+              >
+                <Plus className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Quick create</TooltipContent>
+          </Tooltip>
+        </PermissionGuard>
 
         <NotificationsPopover />
         <ThemeToggle variant="menu" />

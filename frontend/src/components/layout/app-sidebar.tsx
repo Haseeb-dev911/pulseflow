@@ -37,7 +37,11 @@ import {
   type AppNavSection,
   useNavigationState,
 } from "@/features/navigation/hooks/use-navigation-state";
-import { ROLE_LABELS, useRole } from "@/features/permissions";
+import {
+  PermissionGuard,
+  ROLE_LABELS,
+  useRole,
+} from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { QuickCreateTab } from "./quick-create-dialog";
@@ -143,32 +147,43 @@ export function AppSidebar({
 
         <WorkspaceSwitcher collapsed={collapsed} />
 
-        {collapsed ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon-sm"
-                onClick={() => onOpenQuickCreate("task")}
-                className="mx-auto flex size-9"
-                aria-label="Quick create"
-              >
-                <Plus className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Quick create</TooltipContent>
-          </Tooltip>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => onOpenQuickCreate("task")}
-            className="w-full justify-start gap-2 shadow-2xs"
-          >
-            <Plus className="size-4" />
-            <span>Quick create</span>
-          </Button>
-        )}
+        <PermissionGuard
+          permissions={[
+            "task:create",
+            "list:create",
+            "folder:create",
+            "space:create",
+          ]}
+          requireAll={false}
+          mode="hide"
+        >
+          {collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  onClick={() => onOpenQuickCreate("task")}
+                  className="mx-auto flex size-9"
+                  aria-label="Quick create"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">Quick create</TooltipContent>
+            </Tooltip>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onOpenQuickCreate("task")}
+              className="w-full justify-start gap-2 shadow-2xs"
+            >
+              <Plus className="size-4" />
+              <span>Quick create</span>
+            </Button>
+          )}
+        </PermissionGuard>
       </div>
 
       {/* Scrollable Navigation Body */}

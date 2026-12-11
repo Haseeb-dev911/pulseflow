@@ -25,12 +25,14 @@ export function VerifyEmailCard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const emailFromQuery = searchParams.get("email");
+  const tokenFromQuery = searchParams.get("token")?.trim() ?? "";
 
   const user = useAuthStore((s) => s.user);
   const pendingVerificationEmail = useAuthStore(
     (s) => s.pendingVerificationEmail
   );
   const verifyEmail = useAuthStore((s) => s.verifyEmail);
+  const resendVerification = useAuthStore((s) => s.resendVerification);
   const storeError = useAuthStore((s) => s.error);
   const clearError = useAuthStore((s) => s.clearError);
 
@@ -39,12 +41,17 @@ export function VerifyEmailCard() {
 
   const [emailInput, setEmailInput] = React.useState("");
   const effectiveEmail = resolvedEmail || emailInput;
-  const [code, setCode] = React.useState("482910");
+  const [code, setCode] = React.useState("");
   const [fieldError, setFieldError] = React.useState<string | null>(null);
   const [isVerifying, setIsVerifying] = React.useState(false);
+  const [isAutoVerifying, setIsAutoVerifying] = React.useState(
+    Boolean(tokenFromQuery)
+  );
   const [isResending, setIsResending] = React.useState(false);
   const [cooldown, setCooldown] = React.useState(0);
   const [verified, setVerified] = React.useState(false);
+
+  const attemptedTokenRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     clearError();
@@ -56,6 +63,37 @@ export function VerifyEmailCard() {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
+  React.useEffect(() => {
+    if (!tokenFromQuery || attemptedTokenRef.current === tokenFromQuery) {
+      return;
+    }
+    attemptedTokenRef.current = tokenFromQuery;
+    setIsAutoVerifying(true);
+    clearError();
+
+    void (async () => {
+      try {
+        const result = await verifyEmail({ token: tokenFromQuery });
+        if (!result.success || !result.user) {
+          toast.error(
+            result.error ?? "Verification link is invalid or has expired."
+          );
+          return;
+        }
+
+        setVerified(true);
+        toast.success("Email verified", {
+          description: "Continuing to workspace setup.",
+        });
+        router.push(
+          result.user.hasCompletedOnboarding ? "/home" : "/onboarding"
+        );
+      } finally {
+        setIsAutoVerifying(false);
+      }
+    })();
+  }, [tokenFromQuery, verifyEmail, clearError, router]);
+
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
     clearError();
@@ -66,8 +104,10 @@ export function VerifyEmailCard() {
       setFieldError("Enter the email address to verify.");
       return;
     }
-    if (code.trim().length < 4) {
-      setFieldError("Enter a verification code of at least 4 characters.");
+
+    const trimmedCode = code.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setFieldError("Enter the 6-digit verification code sent to your email.");
       return;
     }
 
@@ -75,7 +115,7 @@ export function VerifyEmailCard() {
     try {
       const result = await verifyEmail({
         email: targetEmail,
-        code: code.trim(),
+        code: trimmedCode,
       });
 
       if (!result.success || !result.user) {
@@ -95,19 +135,32 @@ export function VerifyEmailCard() {
   }
 
   async function handleResend() {
+    clearError();
+    setFieldError(null);
+
+    const targetEmail = effectiveEmail.trim();
+    if (!targetEmail) {
+      setFieldError("Enter your email address before resending a code.");
+      return;
+    }
+
     setIsResending(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      const result = await resendVerification(targetEmail);
+      if (!result.success) {
+        toast.error(result.error ?? "Failed to resend verification email.");
+        return;
+      }
       setCooldown(30);
-      toast.success("Verification email resent", {
-        description: effectiveEmail
-          ? `Fresh 6-digit code prepared for ${effectiveEmail}.`
-          : "Fresh 6-digit verification code prepared.",
+      toast.success("Verification email sent", {
+        description: `Check ${targetEmail} for your fresh 6-digit code and link.`,
       });
     } finally {
       setIsResending(false);
     }
   }
+
+  const busy = isVerifying || isAutoVerifying;
 
   return (
     <Card className="shadow-xs">
@@ -115,22 +168,26 @@ export function VerifyEmailCard() {
         <div className="flex size-10 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
           {verified ? (
             <CheckCircle2 className="size-5" />
+          ) : isAutoVerifying ? (
+            <Loader2 className="size-5 animate-spin" />
           ) : (
             <Mail className="size-5" />
           )}
         </div>
         <CardTitle className="text-xl">Verify your email</CardTitle>
         <CardDescription>
-          {resolvedEmail ? (
+          {isAutoVerifying ? (
+            "Verifying your email link..."
+          ) : resolvedEmail ? (
             <>
-              Confirm the verification code sent to{" "}
+              Enter the 6-digit verification code sent to{" "}
               <span className="font-medium text-foreground">
                 {resolvedEmail}
               </span>
               .
             </>
           ) : (
-            "Confirm your email address with the verification code to activate your account."
+            "Enter your email address and 6-digit verification code to activate your account."
           )}
         </CardDescription>
       </CardHeader>
@@ -138,60 +195,68 @@ export function VerifyEmailCard() {
       <CardContent className="space-y-4">
         <FormErrorAlert message={storeError} />
 
-        <form onSubmit={(e) => void handleVerify(e)} className="space-y-4">
-          {!resolvedEmail && (
-            <div className="space-y-1.5">
-              <Label htmlFor="verify-email-address">Email address</Label>
-              <Input
-                id="verify-email-address"
-                type="email"
-                value={emailInput}
-                onChange={(e) => {
-                  setEmailInput(e.target.value);
-                  setFieldError(null);
-                }}
-                placeholder="name@company.com"
-                disabled={isVerifying}
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="verify-code">Verification code</Label>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                Any 4+ chars in dev
-              </span>
-            </div>
-            <Input
-              id="verify-code"
-              type="text"
-              inputMode="text"
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-                setFieldError(null);
-                if (storeError) clearError();
-              }}
-              placeholder="482910"
-              className="font-mono text-base tracking-[0.22em]"
-              disabled={isVerifying}
-            />
-            <FieldError message={fieldError ?? undefined} />
+        {isAutoVerifying ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
+            <span>Confirming your verification token...</span>
           </div>
+        ) : (
+          <form onSubmit={(e) => void handleVerify(e)} className="space-y-4">
+            {!resolvedEmail && (
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-email-address">Email address</Label>
+                <Input
+                  id="verify-email-address"
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => {
+                    setEmailInput(e.target.value);
+                    setFieldError(null);
+                  }}
+                  placeholder="name@company.com"
+                  disabled={busy}
+                />
+              </div>
+            )}
 
-          <Button type="submit" className="w-full" disabled={isVerifying}>
-            {isVerifying && <Loader2 className="size-4 animate-spin" />}
-            <span>{isVerifying ? "Verifying..." : "Verify email"}</span>
-          </Button>
-        </form>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="verify-code">Verification code</Label>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  6-digit code
+                </span>
+              </div>
+              <Input
+                id="verify-code"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/\s+/g, ""));
+                  setFieldError(null);
+                  if (storeError) clearError();
+                }}
+                placeholder="123456"
+                className="font-mono text-base tracking-[0.22em]"
+                disabled={busy}
+              />
+              <FieldError message={fieldError ?? undefined} />
+            </div>
+
+            <Button type="submit" className="w-full" disabled={busy}>
+              {isVerifying && <Loader2 className="size-4 animate-spin" />}
+              <span>{isVerifying ? "Verifying..." : "Verify email"}</span>
+            </Button>
+          </form>
+        )}
 
         <div className="flex items-center justify-between gap-2 border-t border-border pt-3.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            disabled={isResending || cooldown > 0}
+            disabled={busy || isResending || cooldown > 0}
             onClick={() => void handleResend()}
             className="text-xs"
           >

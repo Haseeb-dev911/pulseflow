@@ -20,22 +20,47 @@ export default function OnboardingLayout({
 }>) {
   const router = useRouter();
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
-  const setHasHydrated = useAuthStore((s) => s.setHasHydrated);
+  const isBootstrapping = useAuthStore((s) => s.isBootstrapping);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const sessionExpired = useAuthStore((s) => s.sessionExpired);
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const bootstrapSession = useAuthStore((s) => s.bootstrapSession);
+  const clearSessionExpired = useAuthStore((s) => s.clearSessionExpired);
 
   React.useEffect(() => {
-    if (!hasHydrated && useAuthStore.persist?.hasHydrated()) {
-      setHasHydrated(true);
-    }
-  }, [hasHydrated, setHasHydrated]);
+    void bootstrapSession();
+  }, [bootstrapSession]);
 
   React.useEffect(() => {
-    if (hasHydrated && (!isAuthenticated || !user)) {
-      router.replace("/login");
+    if (!hasHydrated || isBootstrapping) return;
+
+    if (!isAuthenticated || !user) {
+      const params = new URLSearchParams();
+      if (sessionExpired) {
+        params.set("reason", "session_expired");
+        toast.error("Your session expired. Please sign in again.");
+        clearSessionExpired();
+      }
+      params.set("next", "/onboarding");
+      router.replace(`/login?${params.toString()}`);
+      return;
     }
-  }, [hasHydrated, isAuthenticated, user, router]);
+
+    if (!user.emailVerified) {
+      router.replace(
+        `/verify-email?email=${encodeURIComponent(user.email)}`
+      );
+    }
+  }, [
+    hasHydrated,
+    isBootstrapping,
+    isAuthenticated,
+    sessionExpired,
+    user,
+    router,
+    clearSessionExpired,
+  ]);
 
   async function handleSignOut() {
     await logout();
@@ -43,7 +68,13 @@ export default function OnboardingLayout({
     router.replace("/login");
   }
 
-  if (!hasHydrated || !isAuthenticated || !user) {
+  if (
+    !hasHydrated ||
+    isBootstrapping ||
+    !isAuthenticated ||
+    !user ||
+    !user.emailVerified
+  ) {
     return (
       <div className="flex min-h-screen flex-col bg-background">
         <header className="flex h-14 items-center justify-between border-b border-border bg-card px-6">

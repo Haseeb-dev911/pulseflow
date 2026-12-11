@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
   Code2,
   Compass,
@@ -15,6 +16,7 @@ import {
   Layers,
   Loader2,
   Lock,
+  Mail,
   Plus,
   Rocket,
   Shield,
@@ -48,7 +50,6 @@ import {
   FormErrorAlert,
 } from "@/features/auth/components/auth-ui-primitives";
 import { useAuthStore } from "@/features/auth/store/auth-store";
-import { inviteWorkspaceMember } from "@/features/workspace/services/workspace-service";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { Role } from "@/types";
@@ -73,7 +74,9 @@ const SPACE_ICONS = [
   { id: "Cpu", label: "Platform", Icon: Cpu },
 ] as const;
 
-const INVITE_ROLES: { value: Role; label: string; hint: string }[] = [
+type InvitableRole = Exclude<Role, "OWNER">;
+
+const INVITE_ROLES: { value: InvitableRole; label: string; hint: string }[] = [
   { value: "ADMIN", label: "Admin", hint: "Full workspace & member settings" },
   { value: "MANAGER", label: "Manager", hint: "Manage spaces, lists & sprints" },
   { value: "MEMBER", label: "Member", hint: "Create & update assigned tasks" },
@@ -108,7 +111,7 @@ const workspaceStepSchema = z.object({
 
 const inviteMemberSchema = z.object({
   email: z.string().trim().email("Enter a valid teammate email address."),
-  role: z.enum(["OWNER", "ADMIN", "MANAGER", "MEMBER", "GUEST"]),
+  role: z.enum(["ADMIN", "MANAGER", "MEMBER", "GUEST"]),
 });
 
 const spaceStepSchema = z.object({
@@ -128,7 +131,7 @@ type SpaceStepValues = z.infer<typeof spaceStepSchema>;
 
 interface PendingInvite {
   email: string;
-  role: Role;
+  role: InvitableRole;
 }
 
 function deriveInitials(name: string): string {
@@ -144,10 +147,24 @@ export function OnboardingWizard() {
   const completeOnboarding = useAuthStore((s) => s.completeOnboarding);
 
   const createWorkspace = useWorkspaceStore((s) => s.createWorkspace);
-  const createSpace = useWorkspaceStore((s) => s.createSpace);
-  const createList = useWorkspaceStore((s) => s.createList);
-  const switchWorkspace = useWorkspaceStore((s) => s.switchWorkspace);
+  const updateSpace = useWorkspaceStore((s) => s.updateSpace);
   const setActiveSpace = useWorkspaceStore((s) => s.setActiveSpace);
+  const initializeWorkspaces = useWorkspaceStore((s) => s.initializeWorkspaces);
+  const pendingInvitations = useWorkspaceStore((s) => s.pendingInvitations);
+  const fetchPendingInvitations = useWorkspaceStore(
+    (s) => s.fetchPendingInvitations
+  );
+  const acceptPendingInvitation = useWorkspaceStore(
+    (s) => s.acceptPendingInvitation
+  );
+  const declinePendingInvitation = useWorkspaceStore(
+    (s) => s.declinePendingInvitation
+  );
+
+  const [processingInvite, setProcessingInvite] = React.useState<{
+    id: string;
+    action: "accept" | "decline";
+  } | null>(null);
 
   const [step, setStep] = React.useState<1 | 2 | 3 | 4>(1);
   const [initialsEdited, setInitialsEdited] = React.useState(false);
@@ -208,6 +225,10 @@ export function OnboardingWizard() {
   });
 
   React.useEffect(() => {
+    void fetchPendingInvitations().catch(() => {});
+  }, [fetchPendingInvitations]);
+
+  React.useEffect(() => {
     if (!initialsEdited) {
       workspaceForm.setValue("initials", deriveInitials(watchedWsName), {
         shouldValidate: false,
@@ -256,6 +277,44 @@ export function OnboardingWizard() {
     setStep(4);
   }
 
+  async function handleAcceptPendingInvitation(
+    invitationId: string,
+    workspaceId: string,
+    workspaceName: string
+  ) {
+    setProcessingInvite({ id: invitationId, action: "accept" });
+    try {
+      await acceptPendingInvitation(invitationId);
+      completeOnboarding();
+      await initializeWorkspaces(workspaceId);
+      toast.success(`Joined ${workspaceName}`);
+      router.push("/home");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not accept invitation.";
+      toast.error(message);
+    } finally {
+      setProcessingInvite(null);
+    }
+  }
+
+  async function handleDeclinePendingInvitation(
+    invitationId: string,
+    workspaceName: string
+  ) {
+    setProcessingInvite({ id: invitationId, action: "decline" });
+    try {
+      await declinePendingInvitation(invitationId);
+      toast.info(`Declined invitation to ${workspaceName}`);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not decline invitation.";
+      toast.error(message);
+    } finally {
+      setProcessingInvite(null);
+    }
+  }
+
   async function handleLaunchWorkspace() {
     if (!user) {
       router.replace("/login");
@@ -272,53 +331,63 @@ export function OnboardingWizard() {
           description: workspaceData.description,
           logoColor: workspaceData.logoColor,
           plan: "PRO",
+          initialSpace: {
+            name: spaceData.name,
+            color: spaceData.color,
+            icon: spaceData.icon,
+          },
+          initialList: {
+            name: "Sprint Backlog",
+          },
         },
         user.id
       );
 
-      for (const invite of invites) {
-        await inviteWorkspaceMember({
-          workspaceId: createdWorkspace.id,
-          userId: `usr-pending-${invite.email.replace(/[^a-z0-9]/gi, "-")}`,
-          role: invite.role,
-          invitedById: user.id,
-        });
+      const createdSpace =
+        useWorkspaceStore
+          .getState()
+          .spaces.find((s) => s.name === spaceData.name) ??
+        useWorkspaceStore.getState().spaces[0];
+
+      if (createdSpace) {
+        if (spaceData.isPrivate) {
+          await updateSpace(createdSpace.id, { isPrivate: true });
+        }
+        setActiveSpace(createdSpace.id);
       }
 
-      const firstSpace = await createSpace(
-        {
-          workspaceId: createdWorkspace.id,
-          name: spaceData.name,
-          color: spaceData.color,
-          icon: spaceData.icon,
-          isPrivate: spaceData.isPrivate,
-          defaultView: "LIST",
-        },
-        user.id
-      );
+      let failedInvites = 0;
+      for (const invite of invites) {
+        try {
+          await useWorkspaceStore.getState().inviteMember(
+            {
+              email: invite.email,
+              role: invite.role,
+            },
+            createdWorkspace.id
+          );
+        } catch {
+          failedInvites += 1;
+        }
+      }
 
-      await createList(
-        {
-          workspaceId: createdWorkspace.id,
-          spaceId: firstSpace.id,
-          name: "Sprint Backlog",
-          description: "Initial delivery list created during onboarding.",
-          color: spaceData.color,
-          defaultView: "LIST",
-        },
-        user.id
-      );
-
-      await switchWorkspace(createdWorkspace.id);
-      setActiveSpace(firstSpace.id);
       completeOnboarding();
 
-      toast.success(`${createdWorkspace.name} is ready`, {
-        description:
-          invites.length > 0
-            ? `Created ${firstSpace.name} and queued ${invites.length} member invite${invites.length === 1 ? "" : "s"}.`
-            : `Created ${firstSpace.name} space.`,
-      });
+      const spaceLabel = createdSpace?.name ?? spaceData.name;
+      const sentInvites = invites.length - failedInvites;
+
+      if (failedInvites > 0) {
+        toast.warning(`${createdWorkspace.name} is ready`, {
+          description: `Sent ${sentInvites} of ${invites.length} invitations. You can resend failed invites in People.`,
+        });
+      } else {
+        toast.success(`${createdWorkspace.name} is ready`, {
+          description:
+            invites.length > 0
+              ? `Created ${spaceLabel} and sent ${invites.length} member invite${invites.length === 1 ? "" : "s"}.`
+              : `Created ${spaceLabel} space.`,
+        });
+      }
 
       router.push("/home");
     } catch (err) {
@@ -336,6 +405,106 @@ export function OnboardingWizard() {
 
   return (
     <div className="space-y-6">
+      {pendingInvitations.length > 0 && (
+        <Card className="border-primary/30 bg-primary/5 shadow-xs">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <Mail className="size-4 text-primary" />
+              <CardTitle className="text-base">
+                Pending Workspace Invitations
+              </CardTitle>
+            </div>
+            <CardDescription className="text-xs">
+              Join an existing team workspace right away, or create a new
+              workspace below.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {pendingInvitations.map((inv) => {
+              const isAccepting =
+                processingInvite?.id === inv.id &&
+                processingInvite.action === "accept";
+              const isDeclining =
+                processingInvite?.id === inv.id &&
+                processingInvite.action === "decline";
+              const isRowBusy = processingInvite !== null || isLaunching;
+
+              return (
+                <div
+                  key={inv.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg font-heading text-xs font-semibold text-white"
+                      style={{ backgroundColor: inv.workspaceLogoColor }}
+                    >
+                      {inv.workspaceLogoInitials}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {inv.workspaceName}
+                        </p>
+                        <Badge
+                          variant="outline"
+                          className="h-4 px-1.5 font-mono text-[10px]"
+                        >
+                          {inv.role}
+                        </Badge>
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">
+                        <Building2 className="mr-1 inline size-3" />
+                        Invited by {inv.inviterName} ({inv.inviterTitle})
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isRowBusy}
+                      onClick={() =>
+                        void handleDeclinePendingInvitation(
+                          inv.id,
+                          inv.workspaceName
+                        )
+                      }
+                    >
+                      {isDeclining && (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      )}
+                      <span>Decline</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isRowBusy}
+                      onClick={() =>
+                        void handleAcceptPendingInvitation(
+                          inv.id,
+                          inv.workspaceId,
+                          inv.workspaceName
+                        )
+                      }
+                    >
+                      {isAccepting ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Check className="size-3.5" />
+                      )}
+                      <span>{isAccepting ? "Joining..." : "Accept"}</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Step indicator rail */}
       <nav aria-label="Onboarding progress" className="px-1">
         <ol className="grid grid-cols-4 gap-2 sm:gap-3">

@@ -1,43 +1,24 @@
 import {
-  MOCK_ATTACHMENTS,
-  MOCK_COMMENTS,
-  MOCK_CUSTOM_FIELDS,
-  MOCK_CUSTOM_STATUSES,
-  MOCK_DASHBOARDS,
-  MOCK_DOCUMENTS,
-  MOCK_FOLDERS,
-  MOCK_FORMS,
-  MOCK_GOALS,
-  MOCK_LISTS,
-  MOCK_NOTIFICATIONS,
-  MOCK_SPACES,
-  MOCK_TASKS,
-  MOCK_TEAMS,
-  MOCK_TIME_ENTRIES,
-  MOCK_WORKSPACES,
-  MOCK_WORKSPACE_MEMBERS,
-} from "@/mock-data";
+  ApiError,
+  apiClient,
+  buildQueryString,
+  type PaginationMeta,
+} from "@/lib/api-client";
 import type {
   Attachment,
-  Comment,
   CustomField,
   CustomStatus,
-  Dashboard,
-  Document,
   Folder,
-  Form,
-  Goal,
   List,
   Notification,
   Role,
   Space,
   Subtask,
   Task,
-  Team,
-  TimeEntry,
   Workspace,
   WorkspaceMember,
 } from "@/types";
+import type { CommentWithAuthor } from "@/types/workspace";
 import type {
   CreateCustomFieldInput,
   CreateCustomStatusInput,
@@ -46,7 +27,6 @@ import type {
   CreateSpaceInput,
   CreateTaskInput,
   CreateWorkspaceInput,
-  InviteMemberInput,
   UpdateCustomFieldInput,
   UpdateCustomStatusInput,
   UpdateFolderInput,
@@ -57,260 +37,106 @@ import type {
   WorkspaceSnapshot,
 } from "../types";
 
-/**
- * Workspace Service Abstraction (Mock-backed).
- *
- * Isolates all workspace, hierarchy, task, and notification data operations
- * behind async functions so API routes or MongoDB endpoints can swap in later
- * without changing UI components or Zustand store callers.
- */
-
-interface MockRepository {
-  workspaces: Workspace[];
-  spaces: Space[];
-  folders: Folder[];
-  lists: List[];
-  tasks: Task[];
-  statuses: CustomStatus[];
-  customFields: CustomField[];
-  members: WorkspaceMember[];
-  teams: Team[];
-  notifications: Notification[];
-  docs: Document[];
-  goals: Goal[];
-  forms: Form[];
-  dashboards: Dashboard[];
-  comments: Comment[];
-  attachments: Attachment[];
-  timeEntries: TimeEntry[];
-}
-
-function createSeedRepository(): MockRepository {
-  return {
-    workspaces: MOCK_WORKSPACES.map((w) => ({
-      ...w,
-      defaultStatusIds: [...w.defaultStatusIds],
-    })),
-    spaces: MOCK_SPACES.map((s) => ({
-      ...s,
-      memberIds: [...s.memberIds],
-      statusIds: [...s.statusIds],
-    })),
-    folders: MOCK_FOLDERS.map((f) => ({ ...f })),
-    lists: MOCK_LISTS.map((l) => ({ ...l, statusIds: [...l.statusIds] })),
-    tasks: MOCK_TASKS.map((t) => ({
-      ...t,
-      assigneeIds: [...t.assigneeIds],
-      tags: [...t.tags],
-      subtasks: t.subtasks.map((st) => ({ ...st })),
-      customFieldValues: t.customFieldValues.map((cfv) => ({ ...cfv })),
-      dependencyTaskIds: [...t.dependencyTaskIds],
-    })),
-    statuses: MOCK_CUSTOM_STATUSES.map((s) => ({ ...s })),
-    customFields: MOCK_CUSTOM_FIELDS.map((cf) => ({
-      ...cf,
-      options: cf.options?.map((o) => ({ ...o })),
-    })),
-    members: MOCK_WORKSPACE_MEMBERS.map((m) => ({
-      ...m,
-      teamIds: [...m.teamIds],
-    })),
-    teams: MOCK_TEAMS.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
-    notifications: MOCK_NOTIFICATIONS.map((n) => ({ ...n })),
-    docs: MOCK_DOCUMENTS.map((d) => ({
-      ...d,
-      tags: [...d.tags],
-      collaboratorIds: [...d.collaboratorIds],
-    })),
-    goals: MOCK_GOALS.map((g) => ({
-      ...g,
-      keyResults: g.keyResults.map((kr) => ({ ...kr })),
-      linkedTaskIds: [...g.linkedTaskIds],
-    })),
-    forms: MOCK_FORMS.map((f) => ({
-      ...f,
-      fields: f.fields.map((ff) => ({
-        ...ff,
-        options: ff.options ? [...ff.options] : undefined,
-      })),
-    })),
-    dashboards: MOCK_DASHBOARDS.map((d) => ({
-      ...d,
-      widgets: d.widgets.map((w) => ({
-        ...w,
-        layout: { ...w.layout },
-        config: { ...w.config },
-      })),
-    })),
-    comments: MOCK_COMMENTS.map((c) => ({ ...c, mentions: [...c.mentions] })),
-    attachments: MOCK_ATTACHMENTS.map((a) => ({ ...a })),
-    timeEntries: MOCK_TIME_ENTRIES.map((te) => ({ ...te })),
-  };
-}
-
-const repo: MockRepository = createSeedRepository();
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function initialsFromName(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PF";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
 export async function getWorkspaces(): Promise<Workspace[]> {
-  return repo.workspaces.map((w) => ({ ...w }));
+  const data = await apiClient.get<{ workspaces: Workspace[] }>("/workspaces");
+  return data.workspaces;
 }
 
 export async function getWorkspaceById(
   workspaceId: string
 ): Promise<Workspace | null> {
-  const found = repo.workspaces.find((w) => w.id === workspaceId);
-  return found ? { ...found } : null;
+  try {
+    const data = await apiClient.get<{ workspace: Workspace }>(
+      `/workspaces/${workspaceId}`
+    );
+    return data.workspace;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function createWorkspace(
-  input: CreateWorkspaceInput,
-  ownerId: string
+  input: CreateWorkspaceInput
 ): Promise<Workspace> {
-  const now = new Date().toISOString();
-  const id = `ws-${Date.now()}`;
-  const defaultStatuses: CustomStatus[] = [
-    {
-      id: `st-${id}-todo`,
-      workspaceId: id,
-      name: "To Do",
-      color: "#3B82F6",
-      category: "NOT_STARTED",
-      order: 0,
-      isDefault: true,
-    },
-    {
-      id: `st-${id}-progress`,
-      workspaceId: id,
-      name: "In Progress",
-      color: "#8B5CF6",
-      category: "ACTIVE",
-      order: 1,
-    },
-    {
-      id: `st-${id}-review`,
-      workspaceId: id,
-      name: "In Review",
-      color: "#F59E0B",
-      category: "REVIEW",
-      order: 2,
-    },
-    {
-      id: `st-${id}-done`,
-      workspaceId: id,
-      name: "Done",
-      color: "#10B981",
-      category: "DONE",
-      order: 3,
-    },
-  ];
-  repo.statuses.push(...defaultStatuses);
-
-  const workspace: Workspace = {
-    id,
+  const body: Record<string, unknown> = {
     name: input.name.trim(),
-    slug: slugify(input.name) || id,
-    description:
-      input.description?.trim() || "Workspace created in PulseFlow.",
-    logoColor: input.logoColor || "#6366F1",
-    logoInitials: initialsFromName(input.name),
-    plan: input.plan ?? "FREE",
-    ownerId,
-    defaultStatusIds: defaultStatuses.map((s) => s.id),
-    memberCount: 1,
-    createdAt: now,
-    updatedAt: now,
   };
+  if (input.slug?.trim()) body.slug = input.slug.trim();
+  if (input.description !== undefined) {
+    body.description = input.description.trim();
+  }
+  if (input.logoColor !== undefined) body.logoColor = input.logoColor.trim();
+  if (input.plan !== undefined) body.plan = input.plan;
+  if (input.initialSpace) {
+    const initialSpace: Record<string, string> = {};
+    if (input.initialSpace.name?.trim()) {
+      initialSpace.name = input.initialSpace.name.trim();
+    }
+    if (input.initialSpace.color?.trim()) {
+      initialSpace.color = input.initialSpace.color.trim();
+    }
+    if (input.initialSpace.icon?.trim()) {
+      initialSpace.icon = input.initialSpace.icon.trim();
+    }
+    if (Object.keys(initialSpace).length > 0) {
+      body.initialSpace = initialSpace;
+    }
+  }
+  if (input.initialList?.name?.trim()) {
+    body.initialList = { name: input.initialList.name.trim() };
+  }
 
-  repo.workspaces.push(workspace);
-  repo.members.push({
-    id: `mem-${Date.now()}`,
-    workspaceId: id,
-    userId: ownerId,
-    role: "OWNER",
-    inviteStatus: "ACTIVE",
-    teamIds: [],
-    joinedAt: now,
-  });
-
-  // Seed one default space and direct list so new workspaces are immediately usable
-  const defaultSpace = await createSpace(
-    {
-      workspaceId: id,
-      name: "General",
-      description: "Default workspace space for initial tasks and planning.",
-      color: "#6366F1",
-      icon: "Layers",
-      defaultView: "LIST",
-    },
-    ownerId
+  const data = await apiClient.post<{ workspace: Workspace }>(
+    "/workspaces",
+    body
   );
-
-  await createList(
-    {
-      workspaceId: id,
-      spaceId: defaultSpace.id,
-      name: "Getting Started",
-      description: "Initial tasks for your new workspace.",
-      defaultView: "LIST",
-    },
-    ownerId
-  );
-
-  return { ...workspace };
+  return data.workspace;
 }
 
 export async function updateWorkspace(
   workspaceId: string,
   updates: UpdateWorkspaceInput
 ): Promise<Workspace> {
-  const idx = repo.workspaces.findIndex((w) => w.id === workspaceId);
-  if (idx === -1) {
-    throw new Error(`Workspace "${workspaceId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.description !== undefined) {
+    body.description = updates.description.trim();
   }
-  const current = repo.workspaces[idx];
-  const nextName = updates.name?.trim() ?? current.name;
-  const updated: Workspace = {
-    ...current,
-    ...updates,
-    name: nextName,
-    slug: updates.name ? slugify(nextName) || current.slug : current.slug,
-    logoInitials: updates.name
-      ? initialsFromName(nextName)
-      : current.logoInitials,
-    updatedAt: new Date().toISOString(),
-  };
-  repo.workspaces[idx] = updated;
-  return { ...updated };
+  if (updates.logoColor !== undefined) {
+    body.logoColor = updates.logoColor.trim();
+  }
+  if (updates.plan !== undefined) body.plan = updates.plan;
+
+  const data = await apiClient.patch<{ workspace: Workspace }>(
+    `/workspaces/${workspaceId}`,
+    body
+  );
+  return data.workspace;
 }
 
 export async function deleteWorkspace(workspaceId: string): Promise<void> {
-  repo.workspaces = repo.workspaces.filter((w) => w.id !== workspaceId);
-  repo.spaces = repo.spaces.filter((s) => s.workspaceId !== workspaceId);
-  repo.folders = repo.folders.filter((f) => f.workspaceId !== workspaceId);
-  repo.lists = repo.lists.filter((l) => l.workspaceId !== workspaceId);
-  repo.tasks = repo.tasks.filter((t) => t.workspaceId !== workspaceId);
-  repo.statuses = repo.statuses.filter((st) => st.workspaceId !== workspaceId);
-  repo.customFields = repo.customFields.filter(
-    (cf) => cf.workspaceId !== workspaceId
+  await apiClient.delete<null>(`/workspaces/${workspaceId}`);
+}
+
+export async function transferOwnership(
+  workspaceId: string,
+  targetUserId: string
+): Promise<Workspace> {
+  const data = await apiClient.post<{ workspace: Workspace }>(
+    `/workspaces/${workspaceId}/transfer-ownership`,
+    { targetUserId }
   );
-  repo.members = repo.members.filter((m) => m.workspaceId !== workspaceId);
-  repo.teams = repo.teams.filter((t) => t.workspaceId !== workspaceId);
-  repo.notifications = repo.notifications.filter(
-    (n) => n.workspaceId !== workspaceId
+  return data.workspace;
+}
+
+export async function getWorkspaceSnapshot(
+  workspaceId: string
+): Promise<WorkspaceSnapshot> {
+  return apiClient.get<WorkspaceSnapshot>(
+    `/workspaces/${workspaceId}/snapshot`
   );
 }
 
@@ -320,693 +146,733 @@ export async function switchWorkspace(
   return getWorkspaceSnapshot(workspaceId);
 }
 
-export async function getWorkspaceSnapshot(
-  workspaceId: string
-): Promise<WorkspaceSnapshot> {
-  const workspace = repo.workspaces.find((w) => w.id === workspaceId);
-  if (!workspace) {
-    throw new Error(`Workspace "${workspaceId}" not found.`);
-  }
-
-  return {
-    workspace: { ...workspace },
-    spaces: repo.spaces
-      .filter((s) => s.workspaceId === workspaceId)
-      .sort((a, b) => a.order - b.order)
-      .map((s) => ({ ...s })),
-    folders: repo.folders
-      .filter((f) => f.workspaceId === workspaceId)
-      .sort((a, b) => a.order - b.order)
-      .map((f) => ({ ...f })),
-    lists: repo.lists
-      .filter((l) => l.workspaceId === workspaceId)
-      .sort((a, b) => a.order - b.order)
-      .map((l) => ({ ...l })),
-    tasks: repo.tasks
-      .filter((t) => t.workspaceId === workspaceId)
-      .sort((a, b) => a.order - b.order)
-      .map((t) => ({ ...t, subtasks: t.subtasks.map((st) => ({ ...st })) })),
-    statuses: repo.statuses
-      .filter((st) => st.workspaceId === workspaceId)
-      .sort((a, b) => a.order - b.order)
-      .map((st) => ({ ...st })),
-    customFields: repo.customFields
-      .filter((cf) => cf.workspaceId === workspaceId)
-      .map((cf) => ({ ...cf })),
-    members: repo.members
-      .filter((m) => m.workspaceId === workspaceId)
-      .map((m) => ({ ...m })),
-    teams: repo.teams
-      .filter((t) => t.workspaceId === workspaceId)
-      .map((t) => ({ ...t })),
-    notifications: repo.notifications
-      .filter((n) => n.workspaceId === workspaceId)
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      )
-      .map((n) => ({ ...n })),
-    docs: repo.docs
-      .filter((d) => d.workspaceId === workspaceId)
-      .map((d) => ({ ...d })),
-    goals: repo.goals
-      .filter((g) => g.workspaceId === workspaceId)
-      .map((g) => ({ ...g })),
-    forms: repo.forms
-      .filter((f) => f.workspaceId === workspaceId)
-      .map((f) => ({ ...f })),
-    dashboards: repo.dashboards
-      .filter((d) => d.workspaceId === workspaceId)
-      .map((d) => ({ ...d })),
-  };
-}
-
 export async function getSpacesByWorkspace(
   workspaceId: string
 ): Promise<Space[]> {
-  return repo.spaces
-    .filter((s) => s.workspaceId === workspaceId)
-    .sort((a, b) => a.order - b.order)
-    .map((s) => ({ ...s }));
+  const data = await apiClient.get<{ spaces: Space[] }>(
+    `/workspaces/${workspaceId}/spaces`
+  );
+  return data.spaces;
 }
 
-export async function createSpace(
-  input: CreateSpaceInput,
-  createdById: string
-): Promise<Space> {
-  const workspace = repo.workspaces.find((w) => w.id === input.workspaceId);
-  const existingCount = repo.spaces.filter(
-    (s) => s.workspaceId === input.workspaceId
-  ).length;
-
-  const newSpace: Space = {
-    id: `sp-${Date.now()}`,
-    workspaceId: input.workspaceId,
+export async function createSpace(input: CreateSpaceInput): Promise<Space> {
+  const body: Record<string, unknown> = {
     name: input.name.trim(),
-    description: input.description?.trim() || "",
-    color: input.color || "#6366F1",
-    icon: input.icon || "FolderKanban",
-    isPrivate: Boolean(input.isPrivate),
-    memberIds: [createdById],
-    defaultView: input.defaultView ?? "LIST",
-    statusIds: workspace ? [...workspace.defaultStatusIds] : [],
-    order: existingCount,
-    createdById,
-    createdAt: new Date().toISOString(),
   };
+  if (input.description !== undefined) {
+    body.description = input.description.trim();
+  }
+  if (input.color !== undefined) body.color = input.color.trim();
+  if (input.icon !== undefined) body.icon = input.icon.trim();
+  if (input.isPrivate !== undefined) body.isPrivate = Boolean(input.isPrivate);
+  if (input.memberIds !== undefined) body.memberIds = input.memberIds;
+  if (input.defaultView !== undefined) body.defaultView = input.defaultView;
+  if (input.statusIds !== undefined) body.statusIds = input.statusIds;
+  if (input.order !== undefined) body.order = input.order;
 
-  repo.spaces.push(newSpace);
-  return { ...newSpace };
+  const data = await apiClient.post<{ space: Space }>(
+    `/workspaces/${input.workspaceId}/spaces`,
+    body
+  );
+  return data.space;
 }
 
 export async function updateSpace(
+  workspaceId: string,
   spaceId: string,
   updates: UpdateSpaceInput
 ): Promise<Space> {
-  const idx = repo.spaces.findIndex((s) => s.id === spaceId);
-  if (idx === -1) {
-    throw new Error(`Space "${spaceId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.description !== undefined) {
+    body.description = updates.description.trim();
   }
-  const current = repo.spaces[idx];
-  const updated: Space = {
-    ...current,
-    ...updates,
-    name: updates.name !== undefined ? updates.name.trim() : current.name,
-    description:
-      updates.description !== undefined
-        ? updates.description.trim()
-        : current.description,
-    memberIds: updates.memberIds ? [...updates.memberIds] : [...current.memberIds],
-    statusIds: updates.statusIds ? [...updates.statusIds] : [...current.statusIds],
-  };
-  repo.spaces[idx] = updated;
-  return { ...updated };
+  if (updates.color !== undefined) body.color = updates.color.trim();
+  if (updates.icon !== undefined) body.icon = updates.icon.trim();
+  if (updates.isPrivate !== undefined) body.isPrivate = updates.isPrivate;
+  if (updates.memberIds !== undefined) body.memberIds = updates.memberIds;
+  if (updates.defaultView !== undefined) body.defaultView = updates.defaultView;
+  if (updates.statusIds !== undefined) body.statusIds = updates.statusIds;
+  if (updates.order !== undefined) body.order = updates.order;
+
+  let latest: Space | null = null;
+  if (Object.keys(body).length > 0) {
+    const data = await apiClient.patch<{ space: Space }>(
+      `/workspaces/${workspaceId}/spaces/${spaceId}`,
+      body
+    );
+    latest = data.space;
+  }
+
+  if (updates.isArchived === true) {
+    return archiveSpace(workspaceId, spaceId);
+  }
+  if (updates.isArchived === false) {
+    return restoreSpace(workspaceId, spaceId);
+  }
+
+  if (!latest) {
+    throw new Error("No valid space fields provided to update.");
+  }
+  return latest;
 }
 
-export async function archiveSpace(spaceId: string): Promise<Space> {
-  return updateSpace(spaceId, {
-    isArchived: true,
-    archivedAt: new Date().toISOString(),
-  });
+export async function archiveSpace(
+  workspaceId: string,
+  spaceId: string
+): Promise<Space> {
+  const data = await apiClient.post<{ space: Space }>(
+    `/workspaces/${workspaceId}/spaces/${spaceId}/archive`
+  );
+  return data.space;
 }
 
-export async function restoreSpace(spaceId: string): Promise<Space> {
-  return updateSpace(spaceId, {
-    isArchived: false,
-    archivedAt: undefined,
-  });
+export async function restoreSpace(
+  workspaceId: string,
+  spaceId: string
+): Promise<Space> {
+  const data = await apiClient.post<{ space: Space }>(
+    `/workspaces/${workspaceId}/spaces/${spaceId}/restore`
+  );
+  return data.space;
 }
 
-export async function deleteSpace(spaceId: string): Promise<void> {
-  repo.spaces = repo.spaces.filter((s) => s.id !== spaceId);
-  repo.folders = repo.folders.filter((f) => f.spaceId !== spaceId);
-  repo.lists = repo.lists.filter((l) => l.spaceId !== spaceId);
-  repo.tasks = repo.tasks.filter((t) => t.spaceId !== spaceId);
-  repo.statuses = repo.statuses.filter((st) => st.spaceId !== spaceId);
-  repo.customFields = repo.customFields.filter((cf) => cf.spaceId !== spaceId);
+export async function deleteSpace(
+  workspaceId: string,
+  spaceId: string
+): Promise<void> {
+  await apiClient.delete<null>(`/workspaces/${workspaceId}/spaces/${spaceId}`);
 }
 
 export async function addSpaceMember(
+  workspaceId: string,
   spaceId: string,
   userId: string
 ): Promise<Space> {
-  const space = repo.spaces.find((s) => s.id === spaceId);
-  if (!space) throw new Error(`Space "${spaceId}" not found.`);
-  if (space.memberIds.includes(userId)) return { ...space };
-  return updateSpace(spaceId, { memberIds: [...space.memberIds, userId] });
+  const data = await apiClient.post<{ space: Space }>(
+    `/workspaces/${workspaceId}/spaces/${spaceId}/members`,
+    { userId }
+  );
+  return data.space;
 }
 
 export async function removeSpaceMember(
+  workspaceId: string,
   spaceId: string,
   userId: string
 ): Promise<Space> {
-  const space = repo.spaces.find((s) => s.id === spaceId);
-  if (!space) throw new Error(`Space "${spaceId}" not found.`);
-  return updateSpace(spaceId, {
-    memberIds: space.memberIds.filter((id) => id !== userId),
-  });
+  const data = await apiClient.delete<{ space: Space }>(
+    `/workspaces/${workspaceId}/spaces/${spaceId}/members/${userId}`
+  );
+  return data.space;
 }
 
-export async function getFoldersBySpace(spaceId: string): Promise<Folder[]> {
-  return repo.folders
-    .filter((f) => f.spaceId === spaceId)
-    .sort((a, b) => a.order - b.order)
-    .map((f) => ({ ...f }));
+export async function getFoldersBySpace(
+  workspaceId: string,
+  spaceId: string
+): Promise<Folder[]> {
+  const data = await apiClient.get<{ folders: Folder[] }>(
+    `/workspaces/${workspaceId}/spaces/${spaceId}/folders`
+  );
+  return data.folders;
 }
 
 export async function createFolder(
-  input: CreateFolderInput,
-  createdById: string
+  input: CreateFolderInput
 ): Promise<Folder> {
-  const existingCount = repo.folders.filter(
-    (f) => f.spaceId === input.spaceId
-  ).length;
-
-  const folder: Folder = {
-    id: `fld-${Date.now()}`,
-    workspaceId: input.workspaceId,
+  const body: Record<string, unknown> = {
     spaceId: input.spaceId,
     name: input.name.trim(),
-    description: input.description?.trim(),
-    color: input.color || "#6366F1",
-    isCollapsed: false,
-    order: existingCount,
-    createdById,
-    createdAt: new Date().toISOString(),
   };
+  if (input.description !== undefined) {
+    body.description = input.description.trim();
+  }
+  if (input.color !== undefined) body.color = input.color.trim();
+  if (input.isCollapsed !== undefined) body.isCollapsed = input.isCollapsed;
+  if (input.order !== undefined) body.order = input.order;
 
-  repo.folders.push(folder);
-  return { ...folder };
+  const data = await apiClient.post<{ folder: Folder }>(
+    `/workspaces/${input.workspaceId}/folders`,
+    body
+  );
+  return data.folder;
 }
 
 export async function updateFolder(
+  workspaceId: string,
   folderId: string,
   updates: UpdateFolderInput
 ): Promise<Folder> {
-  const idx = repo.folders.findIndex((f) => f.id === folderId);
-  if (idx === -1) {
-    throw new Error(`Folder "${folderId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.description !== undefined) {
+    body.description =
+      updates.description === null ? null : updates.description.trim();
   }
-  const current = repo.folders[idx];
-  const updated: Folder = {
-    ...current,
-    ...updates,
-    name: updates.name !== undefined ? updates.name.trim() : current.name,
-    description:
-      updates.description !== undefined
-        ? updates.description.trim()
-        : current.description,
-  };
-  repo.folders[idx] = updated;
-  return { ...updated };
+  if (updates.color !== undefined) body.color = updates.color.trim();
+  if (updates.isCollapsed !== undefined) body.isCollapsed = updates.isCollapsed;
+  if (updates.order !== undefined) body.order = updates.order;
+
+  let latest: Folder | null = null;
+  if (Object.keys(body).length > 0) {
+    const data = await apiClient.patch<{ folder: Folder }>(
+      `/workspaces/${workspaceId}/folders/${folderId}`,
+      body
+    );
+    latest = data.folder;
+  }
+
+  if (updates.isArchived === true) {
+    return archiveFolder(workspaceId, folderId);
+  }
+  if (updates.isArchived === false) {
+    return restoreFolder(workspaceId, folderId);
+  }
+
+  if (!latest) {
+    throw new Error("No valid folder fields provided to update.");
+  }
+  return latest;
 }
 
-export async function archiveFolder(folderId: string): Promise<Folder> {
-  return updateFolder(folderId, {
-    isArchived: true,
-    archivedAt: new Date().toISOString(),
-  });
+export async function archiveFolder(
+  workspaceId: string,
+  folderId: string
+): Promise<Folder> {
+  const data = await apiClient.post<{ folder: Folder }>(
+    `/workspaces/${workspaceId}/folders/${folderId}/archive`
+  );
+  return data.folder;
 }
 
-export async function restoreFolder(folderId: string): Promise<Folder> {
-  return updateFolder(folderId, {
-    isArchived: false,
-    archivedAt: undefined,
-  });
+export async function restoreFolder(
+  workspaceId: string,
+  folderId: string
+): Promise<Folder> {
+  const data = await apiClient.post<{ folder: Folder }>(
+    `/workspaces/${workspaceId}/folders/${folderId}/restore`
+  );
+  return data.folder;
 }
 
 export async function deleteFolder(
+  workspaceId: string,
   folderId: string,
   options?: { deleteLists?: boolean }
 ): Promise<void> {
-  const deleteLists = Boolean(options?.deleteLists);
-  repo.folders = repo.folders.filter((f) => f.id !== folderId);
-  if (deleteLists) {
-    const removedListIds = new Set(
-      repo.lists.filter((l) => l.folderId === folderId).map((l) => l.id)
-    );
-    repo.lists = repo.lists.filter((l) => l.folderId !== folderId);
-    repo.tasks = repo.tasks.filter((t) => !removedListIds.has(t.listId));
-  } else {
-    // Move child lists directly to Space root so tasks are preserved safely
-    repo.lists = repo.lists.map((l) =>
-      l.folderId === folderId ? { ...l, folderId: undefined } : l
-    );
-    repo.tasks = repo.tasks.map((t) =>
-      t.folderId === folderId ? { ...t, folderId: undefined } : t
-    );
-  }
+  const qs = buildQueryString({
+    deleteLists: options?.deleteLists ? "true" : undefined,
+  });
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/folders/${folderId}${qs}`
+  );
 }
 
-export async function getListsBySpace(spaceId: string): Promise<List[]> {
-  return repo.lists
-    .filter((l) => l.spaceId === spaceId)
-    .sort((a, b) => a.order - b.order)
-    .map((l) => ({ ...l }));
+export async function getListsBySpace(
+  workspaceId: string,
+  spaceId: string
+): Promise<List[]> {
+  const data = await apiClient.get<{ lists: List[] }>(
+    `/workspaces/${workspaceId}/lists${buildQueryString({ spaceId })}`
+  );
+  return data.lists;
 }
 
-export async function createList(
-  input: CreateListInput,
-  createdById: string
-): Promise<List> {
-  const space = repo.spaces.find((s) => s.id === input.spaceId);
-  const siblingCount = repo.lists.filter(
-    (l) => l.spaceId === input.spaceId && l.folderId === input.folderId
-  ).length;
-
-  const list: List = {
-    id: `lst-${Date.now()}`,
-    workspaceId: input.workspaceId,
+export async function createList(input: CreateListInput): Promise<List> {
+  const body: Record<string, unknown> = {
     spaceId: input.spaceId,
-    folderId: input.folderId,
     name: input.name.trim(),
-    description: input.description?.trim(),
-    color: input.color || space?.color || "#6366F1",
-    defaultView: input.defaultView ?? space?.defaultView ?? "LIST",
-    statusIds: space ? [...space.statusIds] : [],
-    taskCount: 0,
-    order: siblingCount,
-    createdById,
-    createdAt: new Date().toISOString(),
   };
+  if (input.folderId !== undefined) body.folderId = input.folderId;
+  if (input.description !== undefined) {
+    body.description = input.description.trim();
+  }
+  if (input.color !== undefined) body.color = input.color.trim();
+  if (input.defaultView !== undefined) body.defaultView = input.defaultView;
+  if (input.statusIds !== undefined) body.statusIds = input.statusIds;
+  if (input.order !== undefined) body.order = input.order;
 
-  repo.lists.push(list);
-  return { ...list };
+  const data = await apiClient.post<{ list: List }>(
+    `/workspaces/${input.workspaceId}/lists`,
+    body
+  );
+  return data.list;
 }
 
 export async function updateList(
+  workspaceId: string,
   listId: string,
   updates: UpdateListInput
 ): Promise<List> {
-  const idx = repo.lists.findIndex((l) => l.id === listId);
-  if (idx === -1) {
-    throw new Error(`List "${listId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.spaceId !== undefined) body.spaceId = updates.spaceId;
+  if (updates.folderId !== undefined) body.folderId = updates.folderId;
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.description !== undefined) {
+    body.description =
+      updates.description === null ? null : updates.description.trim();
   }
-  const current = repo.lists[idx];
-  const nextSpaceId = updates.spaceId ?? current.spaceId;
-  const nextFolderId =
-    updates.folderId === null
-      ? undefined
-      : updates.folderId !== undefined
-        ? updates.folderId
-        : current.folderId;
+  if (updates.color !== undefined) {
+    body.color = updates.color === null ? null : updates.color.trim();
+  }
+  if (updates.defaultView !== undefined) body.defaultView = updates.defaultView;
+  if (updates.statusIds !== undefined) body.statusIds = updates.statusIds;
+  if (updates.order !== undefined) body.order = updates.order;
 
-  const updated: List = {
-    ...current,
-    ...updates,
-    spaceId: nextSpaceId,
-    folderId: nextFolderId,
-    name: updates.name !== undefined ? updates.name.trim() : current.name,
-    description:
-      updates.description !== undefined
-        ? updates.description.trim()
-        : current.description,
-    statusIds: updates.statusIds ? [...updates.statusIds] : [...current.statusIds],
-  };
-  repo.lists[idx] = updated;
-
-  // Keep tasks synchronized if List moved across Space/Folder
-  if (updates.spaceId !== undefined || updates.folderId !== undefined) {
-    repo.tasks = repo.tasks.map((t) =>
-      t.listId === listId
-        ? { ...t, spaceId: nextSpaceId, folderId: nextFolderId }
-        : t
+  let latest: List | null = null;
+  if (Object.keys(body).length > 0) {
+    const data = await apiClient.patch<{ list: List }>(
+      `/workspaces/${workspaceId}/lists/${listId}`,
+      body
     );
+    latest = data.list;
   }
 
-  return { ...updated };
+  if (updates.isArchived === true) {
+    return archiveList(workspaceId, listId);
+  }
+  if (updates.isArchived === false) {
+    return restoreList(workspaceId, listId);
+  }
+
+  if (!latest) {
+    throw new Error("No valid list fields provided to update.");
+  }
+  return latest;
 }
 
-export async function archiveList(listId: string): Promise<List> {
-  return updateList(listId, {
-    isArchived: true,
-    archivedAt: new Date().toISOString(),
-  });
+export async function archiveList(
+  workspaceId: string,
+  listId: string
+): Promise<List> {
+  const data = await apiClient.post<{ list: List }>(
+    `/workspaces/${workspaceId}/lists/${listId}/archive`
+  );
+  return data.list;
 }
 
-export async function restoreList(listId: string): Promise<List> {
-  return updateList(listId, {
-    isArchived: false,
-    archivedAt: undefined,
-  });
+export async function restoreList(
+  workspaceId: string,
+  listId: string
+): Promise<List> {
+  const data = await apiClient.post<{ list: List }>(
+    `/workspaces/${workspaceId}/lists/${listId}/restore`
+  );
+  return data.list;
 }
 
-export async function deleteList(listId: string): Promise<void> {
-  repo.lists = repo.lists.filter((l) => l.id !== listId);
-  repo.tasks = repo.tasks.filter((t) => t.listId !== listId);
+export async function deleteList(
+  workspaceId: string,
+  listId: string
+): Promise<void> {
+  await apiClient.delete<null>(`/workspaces/${workspaceId}/lists/${listId}`);
 }
 
 export async function createCustomStatus(
   input: CreateCustomStatusInput
 ): Promise<CustomStatus> {
-  const siblings = repo.statuses.filter(
-    (s) => s.workspaceId === input.workspaceId && s.spaceId === input.spaceId
-  );
-  const status: CustomStatus = {
-    id: `st-${Date.now()}`,
-    workspaceId: input.workspaceId,
-    spaceId: input.spaceId,
+  const body: Record<string, unknown> = {
     name: input.name.trim(),
-    color: input.color,
+    color: input.color.trim(),
     category: input.category,
-    order: siblings.length,
   };
-  repo.statuses.push(status);
+  if (input.spaceId !== undefined) body.spaceId = input.spaceId;
+  if (input.order !== undefined) body.order = input.order;
+  if (input.isDefault !== undefined) body.isDefault = input.isDefault;
 
-  if (input.spaceId) {
-    const sp = repo.spaces.find((s) => s.id === input.spaceId);
-    if (sp && !sp.statusIds.includes(status.id)) {
-      sp.statusIds.push(status.id);
-    }
-  } else {
-    const ws = repo.workspaces.find((w) => w.id === input.workspaceId);
-    if (ws && !ws.defaultStatusIds.includes(status.id)) {
-      ws.defaultStatusIds.push(status.id);
-    }
-  }
-
-  return { ...status };
+  const data = await apiClient.post<{ status: CustomStatus }>(
+    `/workspaces/${input.workspaceId}/statuses`,
+    body
+  );
+  return data.status;
 }
 
 export async function updateCustomStatus(
+  workspaceId: string,
   statusId: string,
   updates: UpdateCustomStatusInput
 ): Promise<CustomStatus> {
-  const idx = repo.statuses.findIndex((s) => s.id === statusId);
-  if (idx === -1) {
-    throw new Error(`Status "${statusId}" not found.`);
-  }
-  const current = repo.statuses[idx];
-  const updated: CustomStatus = {
-    ...current,
-    ...updates,
-    name: updates.name !== undefined ? updates.name.trim() : current.name,
-  };
-  repo.statuses[idx] = updated;
-  return { ...updated };
+  const body: Record<string, unknown> = {};
+  if (updates.spaceId !== undefined) body.spaceId = updates.spaceId;
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.color !== undefined) body.color = updates.color.trim();
+  if (updates.category !== undefined) body.category = updates.category;
+  if (updates.order !== undefined) body.order = updates.order;
+  if (updates.isDefault !== undefined) body.isDefault = updates.isDefault;
+
+  const data = await apiClient.patch<{ status: CustomStatus }>(
+    `/workspaces/${workspaceId}/statuses/${statusId}`,
+    body
+  );
+  return data.status;
 }
 
-export async function deleteCustomStatus(statusId: string): Promise<void> {
-  const target = repo.statuses.find((s) => s.id === statusId);
-  if (!target) return;
-  const workspaceRemaining = repo.statuses.filter(
-    (s) => s.workspaceId === target.workspaceId && s.id !== statusId
+export async function deleteCustomStatus(
+  workspaceId: string,
+  statusId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/statuses/${statusId}`
   );
-  if (workspaceRemaining.length === 0) {
-    throw new Error("A workspace must keep at least one status.");
-  }
-  const fallbackStatus =
-    workspaceRemaining.find((s) => s.isDefault) ?? workspaceRemaining[0];
-
-  repo.statuses = repo.statuses.filter((s) => s.id !== statusId);
-  repo.tasks = repo.tasks.map((t) =>
-    t.statusId === statusId ? { ...t, statusId: fallbackStatus.id } : t
-  );
-  repo.spaces = repo.spaces.map((sp) => ({
-    ...sp,
-    statusIds: sp.statusIds.filter((id) => id !== statusId),
-  }));
 }
 
 export async function createCustomField(
   input: CreateCustomFieldInput
 ): Promise<CustomField> {
-  const field: CustomField = {
-    id: `cf-${Date.now()}`,
-    workspaceId: input.workspaceId,
-    spaceId: input.spaceId,
+  const body: Record<string, unknown> = {
     name: input.name.trim(),
     type: input.type,
-    description: input.description?.trim(),
-    required: Boolean(input.required),
-    options: input.options?.map((o) => ({ ...o })),
-    createdAt: new Date().toISOString(),
   };
-  repo.customFields.push(field);
-  return { ...field };
+  if (input.spaceId !== undefined) body.spaceId = input.spaceId;
+  if (input.description !== undefined) {
+    body.description = input.description.trim();
+  }
+  if (input.required !== undefined) body.required = Boolean(input.required);
+  if (input.options !== undefined) body.options = input.options;
+
+  const data = await apiClient.post<{ customField: CustomField }>(
+    `/workspaces/${input.workspaceId}/custom-fields`,
+    body
+  );
+  return data.customField;
 }
 
 export async function updateCustomField(
+  workspaceId: string,
   fieldId: string,
   updates: UpdateCustomFieldInput
 ): Promise<CustomField> {
-  const idx = repo.customFields.findIndex((cf) => cf.id === fieldId);
-  if (idx === -1) {
-    throw new Error(`Custom field "${fieldId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.spaceId !== undefined) body.spaceId = updates.spaceId;
+  if (updates.name !== undefined) body.name = updates.name.trim();
+  if (updates.type !== undefined) body.type = updates.type;
+  if (updates.description !== undefined) {
+    body.description =
+      updates.description === null ? null : updates.description.trim();
   }
-  const current = repo.customFields[idx];
-  const updated: CustomField = {
-    ...current,
-    ...updates,
-    name: updates.name !== undefined ? updates.name.trim() : current.name,
-    description:
-      updates.description !== undefined
-        ? updates.description.trim()
-        : current.description,
-    options: updates.options
-      ? updates.options.map((o) => ({ ...o }))
-      : current.options,
-  };
-  repo.customFields[idx] = updated;
-  return { ...updated };
-}
+  if (updates.required !== undefined) body.required = updates.required;
+  if (updates.options !== undefined) body.options = updates.options;
 
-export async function deleteCustomField(fieldId: string): Promise<void> {
-  repo.customFields = repo.customFields.filter((cf) => cf.id !== fieldId);
-  repo.tasks = repo.tasks.map((t) => ({
-    ...t,
-    customFieldValues: t.customFieldValues.filter((v) => v.fieldId !== fieldId),
-  }));
-}
-
-export async function getTasksByList(listId: string): Promise<Task[]> {
-  return repo.tasks
-    .filter((t) => t.listId === listId && !t.isArchived)
-    .sort((a, b) => a.order - b.order)
-    .map((t) => ({ ...t, subtasks: t.subtasks.map((st) => ({ ...st })) }));
-}
-
-export async function createTask(
-  input: CreateTaskInput,
-  reporterId: string
-): Promise<Task> {
-  const now = new Date().toISOString();
-  const list = repo.lists.find((l) => l.id === input.listId);
-  const workspaceStatuses = repo.statuses.filter(
-    (s) => s.workspaceId === input.workspaceId
+  const data = await apiClient.patch<{ customField: CustomField }>(
+    `/workspaces/${workspaceId}/custom-fields/${fieldId}`,
+    body
   );
-  const defaultStatusId =
-    input.statusId ||
-    list?.statusIds[0] ||
-    workspaceStatuses.find((s) => s.isDefault)?.id ||
-    workspaceStatuses[0]?.id ||
-    "st-todo";
+  return data.customField;
+}
 
-  const existingCount = repo.tasks.filter(
-    (t) => t.listId === input.listId
-  ).length;
-  const workspace = repo.workspaces.find((w) => w.id === input.workspaceId);
-  const keyPrefix = workspace?.logoInitials || "PF";
-  const nextNumber = repo.tasks.length + 101;
+export async function deleteCustomField(
+  workspaceId: string,
+  fieldId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/custom-fields/${fieldId}`
+  );
+}
 
-  const newTask: Task = {
-    id: `tsk-${Date.now()}`,
-    key: `${keyPrefix}-${nextNumber}`,
-    workspaceId: input.workspaceId,
-    spaceId: input.spaceId,
-    folderId: input.folderId ?? list?.folderId,
+export async function getTasksByList(
+  workspaceId: string,
+  listId: string
+): Promise<Task[]> {
+  return apiClient.get<Task[]>(
+    `/workspaces/${workspaceId}/tasks${buildQueryString({
+      listId,
+      isArchived: "false",
+      limit: 100,
+    })}`
+  );
+}
+
+export async function getAssignedTasks(
+  workspaceId: string,
+  assigneeId: string
+): Promise<Task[]> {
+  return apiClient.get<Task[]>(
+    `/workspaces/${workspaceId}/tasks${buildQueryString({
+      assigneeId,
+      isArchived: "false",
+      limit: 100,
+    })}`
+  );
+}
+
+export async function getReportedTasks(
+  workspaceId: string,
+  reporterId: string
+): Promise<Task[]> {
+  return apiClient.get<Task[]>(
+    `/workspaces/${workspaceId}/tasks${buildQueryString({
+      reporterId,
+      isArchived: "false",
+      limit: 100,
+    })}`
+  );
+}
+
+export async function getTaskComments(
+  workspaceId: string,
+  taskId: string
+): Promise<CommentWithAuthor[]> {
+  const data = await apiClient.get<{ comments: CommentWithAuthor[] }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/comments`
+  );
+  return data.comments;
+}
+
+export async function createTaskComment(
+  workspaceId: string,
+  taskId: string,
+  body: string
+): Promise<CommentWithAuthor> {
+  const data = await apiClient.post<{ comment: CommentWithAuthor }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/comments`,
+    { body: body.trim() }
+  );
+  return data.comment;
+}
+
+export async function createTask(input: CreateTaskInput): Promise<Task> {
+  const body: Record<string, unknown> = {
     listId: input.listId,
     title: input.title.trim(),
-    description: input.description?.trim() || "",
-    statusId: defaultStatusId,
-    priority: input.priority ?? "NORMAL",
-    assigneeIds: input.assigneeIds ? [...input.assigneeIds] : [],
-    reporterId,
-    tags: input.tags ? [...input.tags] : [],
-    dueDate: input.dueDate,
-    estimatedMinutes: input.estimatedMinutes,
-    loggedMinutes: 0,
-    storyPoints: input.storyPoints,
-    subtasks: [],
-    commentCount: 0,
-    attachmentCount: 0,
-    customFieldValues: [],
-    dependencyTaskIds: [],
-    order: existingCount,
-    createdAt: now,
-    updatedAt: now,
   };
-
-  repo.tasks.push(newTask);
-  if (list) {
-    list.taskCount += 1;
+  if (input.spaceId !== undefined) body.spaceId = input.spaceId;
+  if (input.folderId !== undefined) body.folderId = input.folderId;
+  if (input.description !== undefined) body.description = input.description;
+  if (input.statusId !== undefined) body.statusId = input.statusId;
+  if (input.priority !== undefined) body.priority = input.priority;
+  if (input.assigneeIds !== undefined) body.assigneeIds = input.assigneeIds;
+  if (input.tags !== undefined) body.tags = input.tags;
+  if (input.dueDate !== undefined) body.dueDate = input.dueDate;
+  if (input.startDate !== undefined) body.startDate = input.startDate;
+  if (input.estimatedMinutes !== undefined) {
+    body.estimatedMinutes = input.estimatedMinutes;
   }
+  if (input.storyPoints !== undefined) body.storyPoints = input.storyPoints;
+  if (input.order !== undefined) body.order = input.order;
 
-  return { ...newTask };
+  const data = await apiClient.post<{ task: Task }>(
+    `/workspaces/${input.workspaceId}/tasks`,
+    body
+  );
+  return data.task;
 }
 
 export async function updateTask(
+  workspaceId: string,
   taskId: string,
   updates: UpdateTaskInput
 ): Promise<Task> {
-  const idx = repo.tasks.findIndex((t) => t.id === taskId);
-  if (idx === -1) {
-    throw new Error(`Task "${taskId}" not found.`);
+  const body: Record<string, unknown> = {};
+  if (updates.listId !== undefined) body.listId = updates.listId;
+  if (updates.spaceId !== undefined) body.spaceId = updates.spaceId;
+  if (updates.folderId !== undefined) body.folderId = updates.folderId;
+  if (updates.title !== undefined) body.title = updates.title.trim();
+  if (updates.description !== undefined) body.description = updates.description;
+  if (updates.statusId !== undefined) body.statusId = updates.statusId;
+  if (updates.priority !== undefined) body.priority = updates.priority;
+  if (updates.assigneeIds !== undefined) body.assigneeIds = updates.assigneeIds;
+  if (updates.tags !== undefined) body.tags = updates.tags;
+  if (updates.dueDate !== undefined) body.dueDate = updates.dueDate;
+  if (updates.startDate !== undefined) body.startDate = updates.startDate;
+  if (updates.estimatedMinutes !== undefined) {
+    body.estimatedMinutes = updates.estimatedMinutes;
   }
-
-  const updated: Task = {
-    ...repo.tasks[idx],
-    ...updates,
-    updatedAt: new Date().toISOString(),
-  };
-
-  repo.tasks[idx] = updated;
-  return { ...updated, subtasks: updated.subtasks.map((st) => ({ ...st })) };
-}
-
-export async function deleteTask(taskId: string): Promise<void> {
-  const idx = repo.tasks.findIndex((t) => t.id === taskId);
-  if (idx === -1) return;
-
-  const [removed] = repo.tasks.splice(idx, 1);
-  const list = repo.lists.find((l) => l.id === removed.listId);
-  if (list && list.taskCount > 0) {
-    list.taskCount -= 1;
+  if (updates.storyPoints !== undefined) body.storyPoints = updates.storyPoints;
+  if (updates.customFieldValues !== undefined) {
+    body.customFieldValues = updates.customFieldValues;
   }
-}
+  if (updates.order !== undefined) body.order = updates.order;
+  if (updates.isArchived !== undefined) body.isArchived = updates.isArchived;
 
-export async function toggleSubtask(
-  taskId: string,
-  subtaskId: string
-): Promise<Task> {
-  const task = repo.tasks.find((t) => t.id === taskId);
-  if (!task) {
-    throw new Error(`Task "${taskId}" not found.`);
-  }
-
-  const nextSubtasks = task.subtasks.map((st) =>
-    st.id === subtaskId ? { ...st, completed: !st.completed } : st
+  const data = await apiClient.patch<{ task: Task }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}`,
+    body
   );
+  return data.task;
+}
 
-  return updateTask(taskId, { subtasks: nextSubtasks });
+export async function deleteTask(
+  workspaceId: string,
+  taskId: string
+): Promise<void> {
+  await apiClient.delete<null>(`/workspaces/${workspaceId}/tasks/${taskId}`);
 }
 
 export async function addSubtask(
+  workspaceId: string,
   taskId: string,
   title: string,
   assigneeId?: string
-): Promise<Task> {
-  const task = repo.tasks.find((t) => t.id === taskId);
-  if (!task) {
-    throw new Error(`Task "${taskId}" not found.`);
-  }
-
-  const subtask: Subtask = {
-    id: `sub-${Date.now()}`,
-    taskId,
+): Promise<Subtask> {
+  const body: Record<string, unknown> = {
     title: title.trim(),
-    completed: false,
-    assigneeId,
-    order: task.subtasks.length,
-    createdAt: new Date().toISOString(),
   };
+  if (assigneeId !== undefined) {
+    body.assigneeId = assigneeId;
+  }
+  const data = await apiClient.post<{ subtask: Subtask }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/subtasks`,
+    body
+  );
+  return data.subtask;
+}
 
-  return updateTask(taskId, { subtasks: [...task.subtasks, subtask] });
+export async function toggleSubtask(
+  workspaceId: string,
+  taskId: string,
+  subtaskId: string,
+  completed: boolean
+): Promise<Subtask> {
+  const data = await apiClient.patch<{ subtask: Subtask }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/subtasks/${subtaskId}`,
+    { completed }
+  );
+  return data.subtask;
+}
+
+export async function deleteSubtask(
+  workspaceId: string,
+  taskId: string,
+  subtaskId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/subtasks/${subtaskId}`
+  );
 }
 
 export async function markNotificationRead(
+  workspaceId: string,
   notificationId: string
-): Promise<Notification | null> {
-  const notification = repo.notifications.find((n) => n.id === notificationId);
-  if (!notification) return null;
-
-  notification.isRead = true;
-  return { ...notification };
+): Promise<Notification> {
+  const data = await apiClient.patch<{ notification: Notification }>(
+    `/workspaces/${workspaceId}/notifications/${notificationId}/read`
+  );
+  return data.notification;
 }
 
 export async function markAllNotificationsRead(
-  workspaceId: string,
-  recipientId?: string
+  workspaceId: string
 ): Promise<void> {
-  for (const notification of repo.notifications) {
-    if (
-      notification.workspaceId === workspaceId &&
-      (!recipientId || notification.recipientId === recipientId)
-    ) {
-      notification.isRead = true;
-    }
-  }
+  await apiClient.post<{ modifiedCount?: number }>(
+    `/workspaces/${workspaceId}/notifications/mark-all-read`
+  );
 }
 
-export async function getCommentsByTask(taskId: string): Promise<Comment[]> {
-  return repo.comments
-    .filter((c) => c.taskId === taskId)
-    .map((c) => ({ ...c }));
+export async function getCommentsByTask(
+  workspaceId: string,
+  taskId: string
+): Promise<CommentWithAuthor[]> {
+  const data = await apiClient.get<{ comments: CommentWithAuthor[] }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/comments`
+  );
+  return data.comments;
+}
+
+export async function getRecentComments(
+  workspaceId: string,
+  limit = 20
+): Promise<CommentWithAuthor[]> {
+  const data = await apiClient.get<{ comments: CommentWithAuthor[] }>(
+    `/workspaces/${workspaceId}/comments${buildQueryString({ limit })}`
+  );
+  return data.comments;
+}
+
+export async function createComment(
+  workspaceId: string,
+  taskId: string,
+  bodyText: string,
+  mentions?: string[]
+): Promise<CommentWithAuthor> {
+  const body: Record<string, unknown> = {
+    body: bodyText.trim(),
+  };
+  if (mentions !== undefined) {
+    body.mentions = mentions;
+  }
+  const data = await apiClient.post<{ comment: CommentWithAuthor }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/comments`,
+    body
+  );
+  return data.comment;
 }
 
 export async function getAttachmentsByTask(
+  workspaceId: string,
   taskId: string
 ): Promise<Attachment[]> {
-  return repo.attachments
-    .filter((a) => a.taskId === taskId)
-    .map((a) => ({ ...a }));
+  const data = await apiClient.get<{ attachments: Attachment[] }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/attachments`
+  );
+  return data.attachments;
 }
 
-export async function getTimeEntriesByWorkspace(
-  workspaceId: string
-): Promise<TimeEntry[]> {
-  return repo.timeEntries
-    .filter((te) => te.workspaceId === workspaceId)
-    .map((te) => ({ ...te }));
+export async function uploadAttachment(
+  workspaceId: string,
+  taskId: string,
+  file: File
+): Promise<Attachment> {
+  const data = await apiClient.uploadFile<{ attachment: Attachment }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/attachments`,
+    file
+  );
+  return data.attachment;
 }
 
-export async function inviteWorkspaceMember(
-  input: InviteMemberInput
-): Promise<WorkspaceMember> {
-  const member: WorkspaceMember = {
-    id: `mem-${Date.now()}`,
-    workspaceId: input.workspaceId,
-    userId: input.userId,
-    role: input.role,
-    inviteStatus: "PENDING",
-    teamIds: input.teamIds ?? [],
-    joinedAt: new Date().toISOString(),
-    invitedById: input.invitedById,
-  };
-  repo.members.push(member);
-  const workspace = repo.workspaces.find((w) => w.id === input.workspaceId);
-  if (workspace) {
-    workspace.memberCount += 1;
+export async function deleteAttachment(
+  workspaceId: string,
+  attachmentId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/attachments/${attachmentId}`
+  );
+}
+
+export async function listMembers(
+  workspaceId: string,
+  query?: {
+    page?: number;
+    limit?: number;
+    role?: Role;
+    inviteStatus?: "ACTIVE" | "PENDING" | "DEACTIVATED";
+    search?: string;
   }
-  return { ...member };
+): Promise<{ members: WorkspaceMember[]; meta?: PaginationMeta }> {
+  const qs = buildQueryString(
+    query as Record<string, string | number | boolean | undefined | null>
+  );
+  const { data, meta } = await apiClient.getWithMeta<WorkspaceMember[]>(
+    `/workspaces/${workspaceId}/members${qs}`
+  );
+  return { members: data, meta };
 }
 
-export async function updateMemberRole(
+export async function updateMember(
+  workspaceId: string,
   memberId: string,
-  role: Role
-): Promise<WorkspaceMember | null> {
-  const member = repo.members.find((m) => m.id === memberId);
-  if (!member) return null;
-  member.role = role;
-  return { ...member };
+  updates: {
+    role?: Role;
+    inviteStatus?: "ACTIVE" | "DEACTIVATED";
+  }
+): Promise<WorkspaceMember> {
+  const body: Record<string, unknown> = {};
+  if (updates.role !== undefined) body.role = updates.role;
+  if (updates.inviteStatus !== undefined) {
+    body.inviteStatus = updates.inviteStatus;
+  }
+
+  const data = await apiClient.patch<{ member: WorkspaceMember }>(
+    `/workspaces/${workspaceId}/members/${memberId}`,
+    body
+  );
+  return data.member;
+}
+
+export async function removeMember(
+  workspaceId: string,
+  memberId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/members/${memberId}`
+  );
 }
