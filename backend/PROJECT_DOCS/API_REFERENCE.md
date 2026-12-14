@@ -177,16 +177,33 @@
 | `GET` | `/documents/:docId` | `doc:view` | — | `DocumentDto` | `200` |
 | `PATCH` | `/documents/:docId` | `doc:edit` + CSRF | Partial document update | `DocumentDto` | `200` |
 | `DELETE` | `/documents/:docId` | `doc:edit` + CSRF | — | `{ id }` | `200` |
-| `GET` | `/goals` | `goal:view` | Query: `spaceId?, status?, ownerId?, teamId?` | `GoalDto[]` | `200` |
-| `POST` | `/goals` | `goal:manage` + CSRF | `{ spaceId?, title, description?, status?, progressPercent?, ownerId?, teamId?, dueDate, keyResults?, linkedTaskIds? }` | `GoalDto` | `201` |
+| `GET` | `/documents/:docId/versions` | `doc:view` | — | `{ versions }` | `200` |
+| `POST` | `/documents/:docId/versions/:versionId/restore` | `doc:edit` + CSRF | — | `DocumentDto` | `200` |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/documents/:docId/comments...` | `doc:view` / `comment:create` + CSRF | `{ body, quote?, mentions? }` / `{ body?, resolved? }` | `{ comments }` / `{ comment }` | `200`/`201` |
+| `POST` / `GET` | `/documents/:docId/media...` | `doc:edit` / `doc:view` | Multipart `file` (`PNG`/`JPEG`/`WebP`) | `{ media }` / Binary inline stream | `201`/`200` |
+| `GET` | `/goals` | `goal:view` | Query: `spaceId?, status?, visibility?, ownerId?, teamId?, isArchived?` | `GoalDto[]` | `200` |
+| `GET` | `/goals/:goalId` | `goal:view` | — | `GoalDto` | `200` |
+| `POST` | `/goals` | `goal:manage` + CSRF | `{ spaceId?, title, description?, status?, visibility?, progressPercent?, ownerId?, memberIds?, teamId?, startDate?, dueDate, keyResults?, linkedTaskIds? }` | `GoalDto` | `201` |
 | `PATCH` | `/goals/:goalId` | `goal:manage` + CSRF | Partial goal update | `GoalDto` | `200` |
+| `POST` | `/goals/:goalId/targets/:targetId/progress` | `goal:view` (+ owner/assignee/manager) + CSRF | `{ currentValue, note? }` | `GoalDto` | `200` |
+| `GET` | `/goals/:goalId/history` | `goal:view` | — | `{ history }` | `200` |
 | `DELETE` | `/goals/:goalId` | `goal:manage` + CSRF | — | `{ id }` | `200` |
-| `GET` | `/forms` | `form:view` | Query: `spaceId?, isActive?` | `FormDto[]` | `200` |
-| `POST` | `/forms` | `form:manage` + CSRF | `{ spaceId, targetListId, title, description?, isActive?, fields? }` | `FormDto` | `201` |
+| `GET` | `/forms` | `form:view` | Query: `spaceId?, isActive?, isArchived?` | `FormDto[]` | `200` |
+| `POST` | `/forms` | `form:manage` + CSRF | `{ spaceId, targetListId, title, description?, publicSlug?, isActive?, isPublished?, autoCreateTask?, confirmationMessage?, accentColor?, fields? }` | `FormDto` | `201` |
 | `PATCH` | `/forms/:formId` | `form:manage` + CSRF | Partial form update | `FormDto` | `200` |
 | `DELETE` | `/forms/:formId` | `form:manage` + CSRF | — | `{ id }` | `200` |
-| `GET` | `/forms/:formId/submissions` | `form:view` | Query: `page?, limit?` | `FormSubmissionDto[]` (`meta`) | `200` |
-| `POST` | `/forms/:formId/submit` | `form:view \| task:create` + CSRF | `{ answers }` (array or map) | `{ submission, task }` | `201` |
+| `GET` | `/forms/:formId/submissions` | `form:view` | Query: `page?, limit?, search?, hasTask?` | `FormSubmissionDto[]` (`meta`) | `200` |
+| `GET` | `/forms/:formId/submissions/export` | `form:view` | — | CSV download stream | `200` |
+| `POST` | `/forms/:formId/submissions/:submissionId/convert-task` | `form:manage` + CSRF | — | `{ submission, task }` | `201` |
+| `POST` / `GET` | `/forms/:formId/uploads...` | `form:view \| task:create` / `form:view` | Multipart `file` | `{ upload }` / Binary download stream | `201`/`200` |
+| `POST` | `/forms/:formId/submit` | `form:view \| task:create` + CSRF | `{ submitterName?, submitterEmail?, answers }` | `{ submission, task }` | `201` |
+| `GET` | `/public/forms/:slugOrId` | Public (`publicFormRateLimiter`) | — | `{ form }` (`PublicFormDto`) | `200` |
+| `POST` | `/public/forms/:slugOrId/uploads` | Public (`publicFormRateLimiter` + `uploadRateLimiter`, unauth CSRF-exempt) | Multipart `file` | `{ upload }` | `201` |
+| `POST` | `/public/forms/:slugOrId/submit` | Public (`publicFormRateLimiter`, unauth CSRF-exempt) | `{ submitterName?, submitterEmail?, answers }` | `{ submissionId, confirmationMessage, taskKey? }` | `201` |
+| `GET` / `POST` / `GET :id` / `PATCH` / `DELETE` | `/whiteboards...` | `doc:view` / `doc:create` / `doc:edit` + CSRF | Whiteboard CRUD + private ACL | `WhiteboardDto[]` / `{ whiteboard, objects, comments }` | `200`/`201` |
+| `PUT` | `/whiteboards/:boardId/objects/batch` | `doc:edit` + CSRF | `{ upsertObjects, deleteClientIds }` | `{ whiteboard, objects }` | `200` |
+| `GET` / `POST` / `POST restore` | `/whiteboards/:boardId/snapshots...` | `doc:view` / `doc:edit` + CSRF | Named snapshots & transactional restore | `{ snapshots }` / `{ snapshot }` / `{ whiteboard, objects }` | `200`/`201` |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/whiteboards/:boardId/comments...` | `doc:view` / `comment:create` + CSRF | Spatial canvas comments | `{ comments }` / `{ comment }` | `200`/`201` |
 | `GET` | `/search` | `workspace:view` | Query: `q?, limit?` (1..50, default 10) | `{ query, tasks, spaces, folders, lists, docs, members }` | `200` |
 | `GET` | `/chat/rooms` | `workspace:view` | — | `{ rooms }` | `200` |
 | `POST` | `/chat/rooms/direct` | `workspace:view` + CSRF | `{ targetUserId }` | `{ room }` | `201` |

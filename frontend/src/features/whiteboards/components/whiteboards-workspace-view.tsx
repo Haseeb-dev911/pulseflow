@@ -170,7 +170,9 @@ export function WhiteboardsWorkspaceView() {
   // Load selected board & connect Socket.IO real-time room + reconnect recovery
   React.useEffect(() => {
     if (!activeWorkspaceId || !selectedBoardId) return;
-    void loadBoardState(activeWorkspaceId, selectedBoardId);
+    void Promise.resolve().then(() =>
+      loadBoardState(activeWorkspaceId, selectedBoardId)
+    );
 
     const socket = getSocketClient();
     const joinBoardRoom = () => {
