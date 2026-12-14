@@ -4,12 +4,12 @@
 
 PulseFlow uses **MongoDB** (MongoDB Atlas Replica Set in production, `MongoMemoryReplSet` in automated tests) accessed through **Mongoose 9** (`strictQuery: true`, `maxPoolSize: 20`, `serverSelectionTimeoutMS: 10000`).
 
-The schema spans **26 collections** across five logical domains:
+The schema spans **35 collections** across five logical domains (plus M8 `chat_rooms`/`chat_messages` and M11 Docs/Goals/Forms/Whiteboards child collections):
 - **Identity & Auth (4):** `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
-- **Workspace & Collaboration (4):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `teams`
+- **Workspace & Collaboration (6):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `teams`, `chat_rooms`, `chat_messages`
 - **Hierarchy & Configuration (5):** `spaces`, `folders`, `lists`, `custom_statuses`, `custom_fields`
 - **Task Execution & Time Tracking (6):** `tasks`, `subtasks`, `task_dependencies`, `comments`, `attachments`, `time_entries`
-- **Engagement, Audit & Analytics (7):** `activity_logs`, `notifications`, `documents`, `goals`, `forms`, `form_submissions`, `dashboards`
+- **Engagement, Audit & Advanced Modules (14):** `activity_logs`, `notifications`, `dashboards`, `documents`, `document_versions`, `document_comments`, `document_media`, `goals`, `goal_progress_history`, `forms`, `form_submissions`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`
 
 ---
 
@@ -97,11 +97,20 @@ The schema spans **26 collections** across five logical domains:
 | | `{ workspaceId: 1, entityType: 1, entityId: 1, createdAt: -1 }` | Entity-filtered activity feed |
 | `notifications` | `{ recipientId: 1, workspaceId: 1, isArchived: 1, isRead: 1, createdAt: -1 }` | Recipient workspace inbox |
 | | `{ recipientId: 1, isRead: 1, createdAt: -1 }` | Unread recipient notifications |
-| `documents` | `{ workspaceId: 1, spaceId: 1, updatedAt: -1 }` | Space-filtered docs list |
+| `documents` | `{ workspaceId: 1, spaceId: 1, updatedAt: -1 }`, `{ workspaceId: 1, isArchived: 1, updatedAt: -1 }`, `{ workspaceId: 1, visibility: 1, authorId: 1 }` | Space-filtered, archived, & private docs list |
 | | `{ workspaceId: 1, title: "text", excerpt: "text", tags: "text" }` | **Text** search index |
-| `goals` | `{ workspaceId: 1, spaceId: 1, status: 1 }` | Filtered workspace/space goals |
-| `forms` | `{ workspaceId: 1, spaceId: 1, isActive: 1 }` | Active workspace/space forms |
+| `document_versions` | `{ workspaceId: 1, docId: 1, versionNumber: -1 }` | Chronological doc version history |
+| `document_comments` | `{ workspaceId: 1, docId: 1, createdAt: 1 }` | Document comment threads & resolve state |
+| `document_media` | `{ workspaceId: 1, docId: 1, createdAt: -1 }` | Cloudinary-backed inline document images |
+| `goals` | `{ workspaceId: 1, spaceId: 1, status: 1 }`, `{ workspaceId: 1, isArchived: 1, dueDate: 1 }`, `{ workspaceId: 1, linkedTaskIds: 1 }` | Filtered goals & auto task-progress triggers |
+| `goal_progress_history` | `{ workspaceId: 1, goalId: 1, createdAt: 1 }` | Historical goal progress checkpoints |
+| `forms` | `{ workspaceId: 1, spaceId: 1, isActive: 1 }`, `{ publicSlug: 1 }` (unique) | Workspace forms & unauthenticated public slug lookup |
 | `form_submissions` | `{ workspaceId: 1, formId: 1, createdAt: -1 }` | Paginated submissions per form |
+| `form_uploads` | `{ workspaceId: 1, formId: 1, createdAt: -1 }` | Uploaded form files (Cloudinary / local) |
+| `whiteboards` | `{ workspaceId: 1, spaceId: 1, isArchived: 1, updatedAt: -1 }`, `{ workspaceId: 1, visibility: 1, authorId: 1 }` | Accessible workspace & private boards |
+| `whiteboard_objects` | `{ workspaceId: 1, whiteboardId: 1, clientId: 1 }` (unique), `{ workspaceId: 1, whiteboardId: 1, zIndex: 1 }` | Canvas shapes, connectors, freehand paths, & entity cards |
+| `whiteboard_snapshots` | `{ workspaceId: 1, whiteboardId: 1, createdAt: -1 }` | Named whiteboard restore snapshots |
+| `whiteboard_comments` | `{ workspaceId: 1, whiteboardId: 1, createdAt: 1 }` | Spatial canvas comments |
 | `dashboards` | `{ workspaceId: 1, createdById: 1, isShared: 1 }` | Shared & personal user dashboards |
 
 ---

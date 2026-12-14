@@ -7,7 +7,7 @@ import { FormRenderer } from "@/features/forms/components/form-renderer";
 import * as formService from "@/features/forms/services/form-service";
 import type { PublicFormSchema } from "@/types";
 
-export default function PublicFormPage() {
+function PublicFormPageInner() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug;
 
@@ -77,5 +77,19 @@ export default function PublicFormPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function PublicFormPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="min-h-screen bg-muted/30 px-4 py-10">
+          <div className="mx-auto max-w-2xl h-96 animate-pulse rounded-2xl border border-border bg-card" />
+        </div>
+      }
+    >
+      <PublicFormPageInner />
+    </React.Suspense>
   );
 }
