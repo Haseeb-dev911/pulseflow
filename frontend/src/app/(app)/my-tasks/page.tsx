@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { PermissionGuard, usePermissionCheck } from "@/features/permissions";
 import { TaskDetailDialog } from "@/features/tasks/components/task-detail-dialog";
+import { TaskViewsWorkspace } from "@/features/tasks/components/task-views-workspace";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { Task } from "@/types";
@@ -52,6 +53,7 @@ export default function MyTasksPage() {
   );
   const tasks = useWorkspaceStore((state) => state.tasks);
   const statuses = useWorkspaceStore((state) => state.statuses);
+  const customFields = useWorkspaceStore((state) => state.customFields);
   const lists = useWorkspaceStore((state) => state.lists);
   const members = useWorkspaceStore((state) => state.members);
   const activeTimer = useWorkspaceStore((state) => state.activeTimer);
@@ -77,6 +79,7 @@ export default function MyTasksPage() {
 
   const canTrackTime = can("time:track");
   const canUpdateTask = can("task:update");
+  const canCreateTask = can("task:create");
 
   React.useEffect(() => {
     if (!activeWorkspaceId || !user) return;
@@ -176,7 +179,10 @@ export default function MyTasksPage() {
     }
   };
 
-  const renderTaskRows = (items: Task[]) => (
+  const renderTaskRows = (
+    items: Task[],
+    openTask: (taskId: string) => void = setSelectedTaskId
+  ) => (
     <div className="divide-y divide-border rounded-xl border border-border bg-card">
       {items.map((task) => {
         const status = statuses.find((s) => s.id === task.statusId);
@@ -200,7 +206,7 @@ export default function MyTasksPage() {
         return (
           <div
             key={task.id}
-            onClick={() => setSelectedTaskId(task.id)}
+            onClick={() => openTask(task.id)}
             className="flex cursor-pointer flex-col gap-2.5 px-4 py-3 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex min-w-0 items-center gap-3">
@@ -474,7 +480,18 @@ export default function MyTasksPage() {
               actionHref="/spaces"
             />
           ) : (
-            renderTaskRows(assignedTasks)
+            <TaskViewsWorkspace
+              scopeKey="my-tasks-assigned"
+              tasks={assignedTasks}
+              statuses={statuses}
+              customFields={customFields}
+              members={members}
+              initialView="LIST"
+              canCreateTask={canCreateTask}
+              renderListView={(filtered, openTask) =>
+                renderTaskRows(filtered, openTask)
+              }
+            />
           )}
         </TabsContent>
 
@@ -486,7 +503,18 @@ export default function MyTasksPage() {
               description="Tasks you create will appear here with their current status and assignees."
             />
           ) : (
-            renderTaskRows(createdTasks)
+            <TaskViewsWorkspace
+              scopeKey="my-tasks-created"
+              tasks={createdTasks}
+              statuses={statuses}
+              customFields={customFields}
+              members={members}
+              initialView="LIST"
+              canCreateTask={canCreateTask}
+              renderListView={(filtered, openTask) =>
+                renderTaskRows(filtered, openTask)
+              }
+            />
           )}
         </TabsContent>
       </Tabs>

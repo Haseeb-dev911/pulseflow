@@ -15,6 +15,7 @@ import type {
   AddTaskDependencyDto,
   CreateTaskDto,
   ListTasksQueryDto,
+  ReorderTasksDto,
   TaskDependencyParamsDto,
   TaskItemParamsDto,
   UpdateTaskDto,
@@ -123,6 +124,33 @@ export async function updateTaskController(
     );
 
     sendSuccess(res, { task }, "Task updated successfully.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reorderTasksController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const body = getValidatedBody<ReorderTasksDto>(req);
+    const canManageWorkspace = hasPermission(
+      req.membership!.role,
+      "workspace:manage"
+    );
+    const isOwner = req.membership!.role === "OWNER";
+
+    const result = await taskService.reorderTasks(
+      req.workspace!.id,
+      req.user!.id,
+      canManageWorkspace,
+      body,
+      isOwner
+    );
+
+    sendSuccess(res, result, "Tasks reordered successfully.");
   } catch (err) {
     next(err);
   }

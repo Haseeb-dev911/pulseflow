@@ -691,6 +691,43 @@ export async function updateTask(
   return data.task;
 }
 
+export async function reorderTasks(
+  workspaceId: string,
+  payload: {
+    taskId: string;
+    targetStatusId?: string;
+    targetListId?: string;
+    orderedTaskIds: string[];
+  }
+): Promise<{ task: Task; orderedTaskIds: string[] }> {
+  const data = await apiClient.patch<{ task: Task; orderedTaskIds: string[] }>(
+    `/workspaces/${workspaceId}/tasks/reorder`,
+    payload
+  );
+  return data;
+}
+
+export async function addTaskDependency(
+  workspaceId: string,
+  taskId: string,
+  dependsOnTaskId: string
+): Promise<void> {
+  await apiClient.post<{ dependency: unknown }>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/dependencies`,
+    { dependsOnTaskId }
+  );
+}
+
+export async function removeTaskDependency(
+  workspaceId: string,
+  taskId: string,
+  dependsOnTaskId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/tasks/${taskId}/dependencies/${dependsOnTaskId}`
+  );
+}
+
 export async function deleteTask(
   workspaceId: string,
   taskId: string

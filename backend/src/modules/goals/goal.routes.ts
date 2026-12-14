@@ -6,15 +6,20 @@ import { workspaceContext } from "../../middleware/workspace-context.js";
 import {
   createGoalController,
   deleteGoalController,
+  getGoalController,
+  listGoalHistoryController,
   listGoalsController,
   updateGoalController,
+  updateGoalTargetProgressController,
 } from "./goal.controller.js";
 import {
   createGoalSchema,
   goalItemParamsSchema,
+  goalTargetParamsSchema,
   goalWorkspaceParamsSchema,
   listGoalsQuerySchema,
   updateGoalSchema,
+  updateGoalTargetProgressSchema,
 } from "./goal.validation.js";
 
 export const goalsRouter = Router({ mergeParams: true });
@@ -29,6 +34,15 @@ goalsRouter.get(
     query: listGoalsQuerySchema,
   }),
   listGoalsController
+);
+
+goalsRouter.get(
+  "/:goalId",
+  authenticate,
+  workspaceContext,
+  requirePermission("goal:view"),
+  validate({ params: goalItemParamsSchema }),
+  getGoalController
 );
 
 goalsRouter.post(
@@ -53,6 +67,27 @@ goalsRouter.patch(
     body: updateGoalSchema,
   }),
   updateGoalController
+);
+
+goalsRouter.post(
+  "/:goalId/targets/:targetId/progress",
+  authenticate,
+  workspaceContext,
+  requirePermission("goal:view"),
+  validate({
+    params: goalTargetParamsSchema,
+    body: updateGoalTargetProgressSchema,
+  }),
+  updateGoalTargetProgressController
+);
+
+goalsRouter.get(
+  "/:goalId/history",
+  authenticate,
+  workspaceContext,
+  requirePermission("goal:view"),
+  validate({ params: goalItemParamsSchema }),
+  listGoalHistoryController
 );
 
 goalsRouter.delete(

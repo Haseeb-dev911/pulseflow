@@ -1,6 +1,9 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
 import { serializeDocument } from "../../shared/utils/serializer.js";
 
+export const DOC_VISIBILITIES = ["WORKSPACE", "PRIVATE"] as const;
+export type DocVisibility = (typeof DOC_VISIBILITIES)[number];
+
 export interface IDocumentRecord {
   workspaceId: mongoose.Types.ObjectId;
   spaceId?: mongoose.Types.ObjectId | null;
@@ -12,8 +15,13 @@ export interface IDocumentRecord {
   tags: string[];
   authorId: mongoose.Types.ObjectId;
   collaboratorIds: mongoose.Types.ObjectId[];
+  linkedTaskIds: mongoose.Types.ObjectId[];
+  lastEditedById?: mongoose.Types.ObjectId | null;
+  versionNumber: number;
+  visibility: DocVisibility;
   isPinned: boolean;
   isPublished: boolean;
+  isArchived: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,8 +42,13 @@ export interface DocumentDto {
   tags: string[];
   authorId: string;
   collaboratorIds: string[];
+  linkedTaskIds: string[];
+  lastEditedById?: string;
+  versionNumber: number;
+  visibility: DocVisibility;
   isPinned: boolean;
   isPublished: boolean;
+  isArchived: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,7 +86,7 @@ const documentSchema = new Schema<DocumentRecord>(
     content: {
       type: String,
       default: "",
-      maxlength: 100000,
+      maxlength: 500000,
     },
     icon: {
       type: String,
@@ -113,6 +126,34 @@ const documentSchema = new Schema<DocumentRecord>(
         message: "A document cannot exceed 100 collaborators.",
       },
     },
+    linkedTaskIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "Task",
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr: unknown[]) => arr.length <= 100,
+        message: "A document cannot link more than 100 tasks.",
+      },
+    },
+    lastEditedById: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    versionNumber: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    visibility: {
+      type: String,
+      enum: DOC_VISIBILITIES,
+      default: "WORKSPACE",
+    },
     isPinned: {
       type: Boolean,
       default: false,
@@ -120,6 +161,10 @@ const documentSchema = new Schema<DocumentRecord>(
     isPublished: {
       type: Boolean,
       default: true,
+    },
+    isArchived: {
+      type: Boolean,
+      default: false,
     },
   },
   {
@@ -129,6 +174,8 @@ const documentSchema = new Schema<DocumentRecord>(
 );
 
 documentSchema.index({ workspaceId: 1, spaceId: 1, updatedAt: -1 });
+documentSchema.index({ workspaceId: 1, isArchived: 1, updatedAt: -1 });
+documentSchema.index({ workspaceId: 1, visibility: 1, authorId: 1 });
 documentSchema.index({
   workspaceId: 1,
   title: "text",
@@ -142,9 +189,18 @@ export const DocumentModel: Model<DocumentRecord> =
 
 export function toDocumentDto(doc: unknown): DocumentDto {
   const serialized = serializeDocument<
-    DocumentDto & { spaceId?: string | null; parentDocId?: string | null }
+    DocumentDto & {
+      spaceId?: string | null;
+      parentDocId?: string | null;
+      lastEditedById?: string | null;
+    }
   >(doc);
   if (serialized.spaceId === null) delete serialized.spaceId;
   if (serialized.parentDocId === null) delete serialized.parentDocId;
+  if (serialized.lastEditedById === null) delete serialized.lastEditedById;
+  serialized.linkedTaskIds = serialized.linkedTaskIds ?? [];
+  serialized.versionNumber = serialized.versionNumber ?? 1;
+  serialized.visibility = serialized.visibility ?? "WORKSPACE";
+  serialized.isArchived = Boolean(serialized.isArchived);
   return serialized as DocumentDto;
 }

@@ -359,4 +359,117 @@ describe("Tasks, Subtasks, Dependencies, Comments & Attachments Integration", ()
       .expect(200);
     expect(taskAfter.body.data.task.attachmentCount).toBe(0);
   });
+
+  it("supports atomic Kanban task reordering, status changes, and date-range/unscheduled filters", async () => {
+    const ctx = await createWorkspaceWithOwner({ workspaceName: "Kanban & Dates Org" });
+    const member = await inviteAndAcceptNewMember({
+      ownerAgent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      role: "MEMBER",
+      name: "Board Member",
+    });
+
+    const statusesRes = await ctx.owner.agent
+      .get(`/api/v1/workspaces/${ctx.workspace.id}/statuses`)
+      .expect(200);
+    const statuses = statusesRes.body.data.statuses as Array<{
+      id: string;
+      name: string;
+      category: string;
+    }>;
+    const todoStatus = statuses.find((s) => s.category === "NOT_STARTED")!;
+    const activeStatus = statuses.find((s) => s.category === "ACTIVE")!;
+
+    const now = Date.now();
+    const t1 = await createTaskViaApi({
+      agent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Board Card 1",
+      statusId: todoStatus.id,
+      assigneeIds: [member.user.id],
+      startDate: new Date(now).toISOString(),
+      dueDate: new Date(now + 2 * 86400000).toISOString(),
+    });
+    const t2 = await createTaskViaApi({
+      agent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Board Card 2",
+      statusId: todoStatus.id,
+      assigneeIds: [ctx.owner.user.id],
+    });
+    const t3 = await createTaskViaApi({
+      agent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Board Card 3",
+      statusId: todoStatus.id,
+      assigneeIds: [member.user.id],
+      dueDate: new Date(now + 20 * 86400000).toISOString(),
+    });
+
+    // Assignee moves Card 1 into Active column and orders [t1]
+    const moveRes = await member.agent
+      .patch(`/api/v1/workspaces/${ctx.workspace.id}/tasks/reorder`)
+      .send({
+        taskId: t1.id,
+        targetStatusId: activeStatus.id,
+        orderedTaskIds: [t1.id],
+      })
+      .expect(200);
+    expect(moveRes.body.data.task.statusId).toBe(activeStatus.id);
+    expect(moveRes.body.data.task.order).toBe(0);
+
+    // Owner cannot move assigned Card 3 status unless assigned
+    await ctx.owner.agent
+      .patch(`/api/v1/workspaces/${ctx.workspace.id}/tasks/reorder`)
+      .send({
+        taskId: t3.id,
+        targetStatusId: activeStatus.id,
+        orderedTaskIds: [t1.id, t3.id],
+      })
+      .expect(403);
+
+    // Intra-column reorder [t3, t2] persists order 0 and 1
+    await ctx.owner.agent
+      .patch(`/api/v1/workspaces/${ctx.workspace.id}/tasks/reorder`)
+      .send({
+        taskId: t3.id,
+        orderedTaskIds: [t3.id, t2.id],
+      })
+      .expect(200);
+
+    const todoSorted = await ctx.owner.agent
+      .get(
+        `/api/v1/workspaces/${ctx.workspace.id}/tasks?statusId=${todoStatus.id}&sort=order`
+      )
+      .expect(200);
+    expect(todoSorted.body.data.map((t: { id: string }) => t.id)).toEqual([
+      t3.id,
+      t2.id,
+    ]);
+
+    // Unscheduled filter returns only t2 (no startDate and no dueDate)
+    const unscheduledRes = await ctx.owner.agent
+      .get(`/api/v1/workspaces/${ctx.workspace.id}/tasks?unscheduled=true`)
+      .expect(200);
+    expect(unscheduledRes.body.data.map((t: { id: string }) => t.id)).toEqual([
+      t2.id,
+    ]);
+
+    // Date range filter catches t1 only
+    const rangeRes = await ctx.owner.agent
+      .get(
+        `/api/v1/workspaces/${ctx.workspace.id}/tasks?dueDateFrom=${encodeURIComponent(
+          new Date(now - 86400000).toISOString()
+        )}&dueDateTo=${encodeURIComponent(
+          new Date(now + 5 * 86400000).toISOString()
+        )}`
+      )
+      .expect(200);
+    expect(rangeRes.body.data.map((t: { id: string }) => t.id)).toEqual([
+      t1.id,
+    ]);
+  });
 });

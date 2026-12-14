@@ -21,6 +21,7 @@ export const ACTIVITY_ENTITY_TYPES: readonly ActivityEntityType[] = [
   "DOC",
   "GOAL",
   "FORM",
+  "WHITEBOARD",
 ] as const;
 
 export interface IActivityLog {

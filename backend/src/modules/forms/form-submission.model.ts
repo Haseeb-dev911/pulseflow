@@ -7,10 +7,16 @@ export interface IFormSubmissionAnswer {
   value: unknown;
 }
 
+export const FORM_SUBMISSION_SOURCES = ["WORKSPACE", "PUBLIC"] as const;
+export type FormSubmissionSource = (typeof FORM_SUBMISSION_SOURCES)[number];
+
 export interface IFormSubmission {
   workspaceId: mongoose.Types.ObjectId;
   formId: mongoose.Types.ObjectId;
   submittedById?: mongoose.Types.ObjectId | null;
+  submitterName?: string;
+  submitterEmail?: string;
+  source: FormSubmissionSource;
   answers: IFormSubmissionAnswer[];
   createdTaskId?: mongoose.Types.ObjectId | null;
   createdAt: Date;
@@ -25,6 +31,9 @@ export interface FormSubmissionDto {
   workspaceId: string;
   formId: string;
   submittedById?: string;
+  submitterName?: string;
+  submitterEmail?: string;
+  source: FormSubmissionSource;
   answers: IFormSubmissionAnswer[];
   createdTaskId?: string;
   createdAt: string;
@@ -69,6 +78,21 @@ const formSubmissionSchema = new Schema<FormSubmissionDocument>(
       ref: "User",
       default: null,
     },
+    submitterName: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+    },
+    submitterEmail: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+    },
+    source: {
+      type: String,
+      enum: FORM_SUBMISSION_SOURCES,
+      default: "WORKSPACE",
+    },
     answers: {
       type: [formSubmissionAnswerSchema],
       default: [],
@@ -107,5 +131,6 @@ export function toFormSubmissionDto(doc: unknown): FormSubmissionDto {
   >(doc);
   if (serialized.submittedById === null) delete serialized.submittedById;
   if (serialized.createdTaskId === null) delete serialized.createdTaskId;
+  serialized.source = serialized.source ?? "WORKSPACE";
   return serialized as FormSubmissionDto;
 }

@@ -210,6 +210,8 @@ export async function createTaskViaApi(params: {
   statusId?: string;
   assigneeIds?: string[];
   tags?: string[];
+  startDate?: string;
+  dueDate?: string;
 }): Promise<{
   id: string;
   key: string;
@@ -230,6 +232,8 @@ export async function createTaskViaApi(params: {
       ...(params.statusId ? { statusId: params.statusId } : {}),
       ...(params.assigneeIds ? { assigneeIds: params.assigneeIds } : {}),
       ...(params.tags ? { tags: params.tags } : {}),
+      ...(params.startDate ? { startDate: params.startDate } : {}),
+      ...(params.dueDate ? { dueDate: params.dueDate } : {}),
     });
   expect(res.status).toBe(201);
   return res.body.data.task;

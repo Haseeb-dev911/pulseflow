@@ -46,6 +46,11 @@ export interface ListTasksFilter {
   tag?: string;
   isArchived?: boolean;
   search?: string;
+  dueDateFrom?: Date;
+  dueDateTo?: Date;
+  startDateFrom?: Date;
+  startDateTo?: Date;
+  unscheduled?: boolean;
 }
 
 function escapeRegex(value: string): string {
@@ -66,10 +71,16 @@ function buildSortSpec(sort?: string): Record<string, 1 | -1> {
       return { dueDate: 1, order: 1 };
     case "-dueDate":
       return { dueDate: -1, order: 1 };
+    case "startDate":
+      return { startDate: 1, dueDate: 1, order: 1 };
+    case "-startDate":
+      return { startDate: -1, dueDate: -1, order: 1 };
     case "priority":
       return { priority: 1, order: 1 };
     case "-priority":
       return { priority: -1, order: 1 };
+    case "statusOrder":
+      return { statusId: 1, order: 1, createdAt: 1 };
     case "order":
     default:
       return { order: 1, createdAt: -1 };
@@ -157,6 +168,25 @@ export class TaskRepository {
         $or: [{ title: regex }, { key: regex }, { tags: regex }],
       });
     }
+    if (filter.unscheduled === true) {
+      andClauses.push({ dueDate: null, startDate: null });
+    } else if (filter.unscheduled === false) {
+      andClauses.push({
+        $or: [{ dueDate: { $ne: null } }, { startDate: { $ne: null } }],
+      });
+    }
+    if (filter.dueDateFrom || filter.dueDateTo) {
+      const range: Record<string, Date> = {};
+      if (filter.dueDateFrom) range.$gte = filter.dueDateFrom;
+      if (filter.dueDateTo) range.$lte = filter.dueDateTo;
+      andClauses.push({ dueDate: range });
+    }
+    if (filter.startDateFrom || filter.startDateTo) {
+      const range: Record<string, Date> = {};
+      if (filter.startDateFrom) range.$gte = filter.startDateFrom;
+      if (filter.startDateTo) range.$lte = filter.startDateTo;
+      andClauses.push({ startDate: range });
+    }
 
     const mongoFilter =
       andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
@@ -173,6 +203,52 @@ export class TaskRepository {
     ]);
 
     return { items, total };
+  }
+
+  async findByIdsInWorkspace(
+    workspaceId: string,
+    taskIds: readonly string[],
+    session?: ClientSession
+  ): Promise<TaskDocument[]> {
+    if (taskIds.length === 0) return [];
+    const query = TaskModel.find({
+      workspaceId,
+      _id: { $in: taskIds },
+    });
+    if (session) query.session(session);
+    return query.exec();
+  }
+
+  async reorderBatchInWorkspace(
+    workspaceId: string,
+    operations: ReadonlyArray<{
+      taskId: string;
+      order: number;
+      statusId?: string;
+      listId?: string;
+      spaceId?: string;
+      folderId?: string | null;
+    }>,
+    session?: ClientSession
+  ): Promise<void> {
+    if (operations.length === 0) return;
+
+    const bulkOps = operations.map((op) => {
+      const setPayload: Record<string, unknown> = { order: op.order };
+      if (op.statusId !== undefined) setPayload.statusId = op.statusId;
+      if (op.listId !== undefined) setPayload.listId = op.listId;
+      if (op.spaceId !== undefined) setPayload.spaceId = op.spaceId;
+      if (op.folderId !== undefined) setPayload.folderId = op.folderId;
+
+      return {
+        updateOne: {
+          filter: { _id: op.taskId, workspaceId },
+          update: { $set: setPayload },
+        },
+      };
+    });
+
+    await TaskModel.bulkWrite(bulkOps, session ? { session } : undefined);
   }
 
   async countInList(

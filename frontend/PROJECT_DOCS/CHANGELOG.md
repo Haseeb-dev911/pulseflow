@@ -4,6 +4,40 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [0.6.0] — Advanced Modules: Docs, Goals, Forms & Whiteboards (`2026-12-14`)
+
+### Added
+- **Docs (`src/features/docs/`, `src/app/(app)/docs/page.tsx`):**
+  - Built full Tiptap rich-text editor (`DocRichEditor`) with H1–H3, lists, checklists, tables, colors/highlights, links, dividers, slash (`/`) commands, debounced autosave, Cloudinary inline image uploads, nested doc tree, comments panel, version history drawer with restore, private/workspace share modal, embedded PulseFlow task links, and live Socket.IO collaboration (`doc:join`/`doc:sync`/`doc:presence`).
+- **Goals (`src/features/goals/`, `src/app/(app)/goals/page.tsx`):**
+  - Built `GoalsDashboardView`, `GoalFormDialog`, and `GoalDetailDrawer` supporting workspace/team/private visibility, all 5 target types (`NUMBER`, `CURRENCY`, `PERCENTAGE`, `BOOLEAN`, `TASK`), real-time progress recalculation from linked Tasks, and SVG progress-over-time history chart.
+- **Forms (`src/features/forms/`, `src/app/(app)/forms/page.tsx`, `src/app/f/[slug]/page.tsx`):**
+  - Built `@dnd-kit/sortable` Form Builder supporting 15 field types, live preview, custom accent colors/slugs, public unauthenticated intake route (`/f/[slug]`), Cloudinary file uploads, submissions review/CSV export, and idempotent convert-to-task workflow.
+- **Whiteboards (`src/features/whiteboards/`, `src/app/(app)/whiteboards/page.tsx`):**
+  - Built interactive infinite spatial canvas (`PulseFlowCanvasEngine`) with sticky notes, shapes, connectors, freehand drawing, multi-select marquee, resize, duplicate, group/ungroup, undo/redo, minimap, named snapshots & restore, spatial comments, live Entity Cards (Tasks, Goals, Docs, Users), and Socket.IO collaborator cursors & delta sync.
+- **Documentation (`frontend/PROJECT_DOCS/PHASE_07_ADVANCED_MODULES.md`):**
+  - Added full architecture, DB schema, REST/Socket API, security, performance, Mermaid diagrams, and learning glossary documentation.
+
+---
+
+## [0.5.0] — Multi-View Task Engines: Kanban, Calendar & Timeline (`2026-12-14`)
+
+### Added
+- **Shared Task View Engine (`src/features/tasks/`):**
+  - Built `TaskViewsWorkspace`, `TaskViewToolbar`, and `task-view-utils.ts` providing shared `List`, `Kanban`, `Calendar`, and `Timeline` switching, search, assignee/priority/status/due filters, sorting, and RBAC permission helpers across `/spaces` and `/my-tasks`.
+- **Kanban Board (`src/features/tasks/components/kanban-board-view.tsx`):**
+  - Implemented `@dnd-kit/core` + `@dnd-kit/sortable` drag-and-drop columns generated from `CustomStatus` records (with Priority grouping toggle), intra-column persistent ordering, cross-column status movement with optimistic rollback (`reorderTasks`), and column `+ Add task`.
+- **Calendar View (`src/features/tasks/components/calendar-task-view.tsx`):**
+  - Implemented Month, Week, and Day calendar layouts using `date-fns` and `@dnd-kit/core`, drag-to-reschedule across date cells, overflow day modal, direct date task creation, and draggable `Unscheduled` tasks drawer.
+- **Timeline / Gantt View (`src/features/tasks/components/timeline-gantt-view.tsx`):**
+  - Implemented horizontal Gantt timeline with Day/Week/Month zoom, pointer drag-to-move and edge resize (`startDate`/`dueDate`), SVG dependency connector arrows (`BLOCKS`) with conflict detection, Today marker, and quick scheduling for unscheduled tasks.
+- **Start Date, Dependencies & Real-Time Sync (`task-detail-dialog.tsx`, `quick-create-dialog.tsx`, `socket-sync-provider.tsx`):**
+  - Added `startDate` editing and interactive `Blocked by` (`TaskDependency`) linking/unlinking in `TaskDetailDialog`, contextual defaults in `QuickCreateDialog`, and `task:reordered` real-time Socket.IO reconciliation.
+- **Documentation (`frontend/PROJECT_DOCS/PHASE_06_MULTI_VIEW_TASK_ENGINES.md`):**
+  - Authored complete architecture, schema, API, Socket.IO, Mermaid data-flow, and learning documentation for the multi-view task engine.
+
+---
+
 ## [0.4.0] — Task Detail Modal, Dashboards Analytics, Persistent Timer & Account Profile (`2026-12-11`)
 
 ### Added

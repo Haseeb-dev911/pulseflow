@@ -8,7 +8,7 @@ import type { ChatMessage, ChatRoom } from "@/features/workspace/services/chat-s
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { API_BASE_URL, apiClient } from "@/lib/api-client";
 import { disconnectSocketClient, getSocketClient } from "@/lib/socket-client";
-import type { Notification, Task, TimeEntry } from "@/types";
+import type { Document, Form, Goal, Notification, Task, TimeEntry } from "@/types";
 
 export function SocketSyncProvider() {
   const user = useAuthStore((state) => state.user);
@@ -21,6 +21,9 @@ export function SocketSyncProvider() {
 
   const upsertTaskFromSocket = useWorkspaceStore(
     (state) => state.upsertTaskFromSocket
+  );
+  const applyReorderedTasksFromSocket = useWorkspaceStore(
+    (state) => state.applyReorderedTasksFromSocket
   );
   const removeTaskFromSocket = useWorkspaceStore(
     (state) => state.removeTaskFromSocket
@@ -36,6 +39,24 @@ export function SocketSyncProvider() {
   );
   const receiveChatMessageFromSocket = useWorkspaceStore(
     (state) => state.receiveChatMessageFromSocket
+  );
+  const upsertDocFromSocket = useWorkspaceStore(
+    (state) => state.upsertDocFromSocket
+  );
+  const removeDocFromSocket = useWorkspaceStore(
+    (state) => state.removeDocFromSocket
+  );
+  const upsertGoalFromSocket = useWorkspaceStore(
+    (state) => state.upsertGoalFromSocket
+  );
+  const removeGoalFromSocket = useWorkspaceStore(
+    (state) => state.removeGoalFromSocket
+  );
+  const upsertFormFromSocket = useWorkspaceStore(
+    (state) => state.upsertFormFromSocket
+  );
+  const removeFormFromSocket = useWorkspaceStore(
+    (state) => state.removeFormFromSocket
   );
 
   // Hydrate any running timer from DB on mount / workspace change
@@ -108,6 +129,18 @@ export function SocketSyncProvider() {
 
     const handleTaskUpdated = (payload: { task?: Task }) => {
       if (payload?.task) upsertTaskFromSocket(payload.task);
+    };
+
+    const handleTaskReordered = (payload: {
+      task?: Task;
+      orderedTaskIds?: string[];
+    }) => {
+      if (payload?.task && Array.isArray(payload.orderedTaskIds)) {
+        applyReorderedTasksFromSocket({
+          task: payload.task,
+          orderedTaskIds: payload.orderedTaskIds,
+        });
+      }
     };
 
     const handleTaskAssigned = (payload: { task?: Task }) => {
@@ -193,9 +226,52 @@ export function SocketSyncProvider() {
       });
     };
 
+    const handleDocUpsert = (payload: { doc?: Document }) => {
+      if (payload?.doc) upsertDocFromSocket(payload.doc);
+    };
+
+    const handleDocDeleted = (payload: { doc?: Document; docId?: string }) => {
+      const targetId = payload?.doc?.id ?? payload?.docId;
+      if (targetId) removeDocFromSocket(targetId);
+    };
+
+    const handleGoalUpsert = (payload: { goal?: Goal }) => {
+      if (payload?.goal) upsertGoalFromSocket(payload.goal);
+    };
+
+    const handleGoalDeleted = (payload: { goal?: Goal; goalId?: string }) => {
+      const targetId = payload?.goal?.id ?? payload?.goalId;
+      if (targetId) removeGoalFromSocket(targetId);
+    };
+
+    const handleFormUpsert = (payload: { form?: Form }) => {
+      if (payload?.form) upsertFormFromSocket(payload.form);
+    };
+
+    const handleFormDeleted = (payload: { form?: Form; formId?: string }) => {
+      const targetId = payload?.form?.id ?? payload?.formId;
+      if (targetId) removeFormFromSocket(targetId);
+    };
+
+    const handleFormSubmission = (payload: {
+      formId?: string;
+      formTitle?: string;
+      source?: string;
+    }) => {
+      if (payload?.formTitle) {
+        toast.info(`New submission on "${payload.formTitle}"`, {
+          description:
+            payload.source === "PUBLIC"
+              ? "Submitted via public intake form."
+              : "Submitted by workspace member.",
+        });
+      }
+    };
+
     socket.on("connect", handleConnect);
     socket.on("task:created", handleTaskCreated);
     socket.on("task:updated", handleTaskUpdated);
+    socket.on("task:reordered", handleTaskReordered);
     socket.on("task:assigned", handleTaskAssigned);
     socket.on("task:deleted", handleTaskDeleted);
     socket.on("notification:new", handleNotificationNew);
@@ -205,6 +281,16 @@ export function SocketSyncProvider() {
     socket.on("time_entry:deleted", handleTimeEntryDeleted);
     socket.on("chat:room", handleChatRoom);
     socket.on("chat:message", handleChatMessage);
+    socket.on("doc:created", handleDocUpsert);
+    socket.on("doc:updated", handleDocUpsert);
+    socket.on("doc:deleted", handleDocDeleted);
+    socket.on("goal:created", handleGoalUpsert);
+    socket.on("goal:updated", handleGoalUpsert);
+    socket.on("goal:deleted", handleGoalDeleted);
+    socket.on("form:created", handleFormUpsert);
+    socket.on("form:updated", handleFormUpsert);
+    socket.on("form:deleted", handleFormDeleted);
+    socket.on("form:submission", handleFormSubmission);
 
     if (socket.connected && activeWorkspaceId) {
       socket.emit("workspace:join", activeWorkspaceId);
@@ -214,6 +300,7 @@ export function SocketSyncProvider() {
       socket.off("connect", handleConnect);
       socket.off("task:created", handleTaskCreated);
       socket.off("task:updated", handleTaskUpdated);
+      socket.off("task:reordered", handleTaskReordered);
       socket.off("task:assigned", handleTaskAssigned);
       socket.off("task:deleted", handleTaskDeleted);
       socket.off("notification:new", handleNotificationNew);
@@ -223,16 +310,33 @@ export function SocketSyncProvider() {
       socket.off("time_entry:deleted", handleTimeEntryDeleted);
       socket.off("chat:room", handleChatRoom);
       socket.off("chat:message", handleChatMessage);
+      socket.off("doc:created", handleDocUpsert);
+      socket.off("doc:updated", handleDocUpsert);
+      socket.off("doc:deleted", handleDocDeleted);
+      socket.off("goal:created", handleGoalUpsert);
+      socket.off("goal:updated", handleGoalUpsert);
+      socket.off("goal:deleted", handleGoalDeleted);
+      socket.off("form:created", handleFormUpsert);
+      socket.off("form:updated", handleFormUpsert);
+      socket.off("form:deleted", handleFormDeleted);
+      socket.off("form:submission", handleFormSubmission);
     };
   }, [
     user,
     activeWorkspaceId,
     upsertTaskFromSocket,
+    applyReorderedTasksFromSocket,
     removeTaskFromSocket,
     prependNotificationFromSocket,
     syncTimeEntryFromSocket,
     syncChatRoomFromSocket,
     receiveChatMessageFromSocket,
+    upsertDocFromSocket,
+    removeDocFromSocket,
+    upsertGoalFromSocket,
+    removeGoalFromSocket,
+    upsertFormFromSocket,
+    removeFormFromSocket,
   ]);
 
   return null;

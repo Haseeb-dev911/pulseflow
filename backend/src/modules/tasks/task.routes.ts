@@ -10,12 +10,14 @@ import {
   getTaskController,
   listTasksController,
   removeTaskDependencyController,
+  reorderTasksController,
   updateTaskController,
 } from "./task.controller.js";
 import {
   addTaskDependencySchema,
   createTaskSchema,
   listTasksQuerySchema,
+  reorderTasksSchema,
   taskDependencyParamsSchema,
   taskItemParamsSchema,
   taskWorkspaceParamsSchema,
@@ -46,6 +48,18 @@ tasksRouter.post(
     body: createTaskSchema,
   }),
   createTaskController
+);
+
+tasksRouter.patch(
+  "/reorder",
+  authenticate,
+  workspaceContext,
+  requirePermission("task:update"),
+  validate({
+    params: taskWorkspaceParamsSchema,
+    body: reorderTasksSchema,
+  }),
+  reorderTasksController
 );
 
 tasksRouter.get(

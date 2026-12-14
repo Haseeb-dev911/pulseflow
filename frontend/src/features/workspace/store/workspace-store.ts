@@ -168,6 +168,14 @@ export interface WorkspaceStoreState {
 
   createTask: (input: CreateTaskInput, reporterId?: string) => Promise<Task>;
   updateTask: (taskId: string, updates: UpdateTaskInput) => Promise<Task>;
+  reorderTasks: (payload: {
+    taskId: string;
+    targetStatusId?: string;
+    targetListId?: string;
+    orderedTaskIds: string[];
+  }) => Promise<Task>;
+  addTaskDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
+  removeTaskDependency: (taskId: string, dependsOnTaskId: string) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<Task>;
   addSubtask: (
@@ -279,6 +287,10 @@ export interface WorkspaceStoreState {
   ) => Promise<ChatMessage>;
 
   upsertTaskFromSocket: (task: Task) => void;
+  applyReorderedTasksFromSocket: (payload: {
+    task: Task;
+    orderedTaskIds: string[];
+  }) => void;
   removeTaskFromSocket: (taskId: string) => void;
   prependNotificationFromSocket: (notification: Notification) => void;
   syncTimeEntryFromSocket: (params: {
@@ -295,6 +307,12 @@ export interface WorkspaceStoreState {
     message: ChatMessage;
     room?: ChatRoom;
   }) => void;
+  upsertDocFromSocket: (doc: Document) => void;
+  removeDocFromSocket: (docId: string) => void;
+  upsertGoalFromSocket: (goal: Goal) => void;
+  removeGoalFromSocket: (goalId: string) => void;
+  upsertFormFromSocket: (form: Form) => void;
+  removeFormFromSocket: (formId: string) => void;
 
   setActiveSpace: (spaceId: string | null) => void;
   setActiveList: (listId: string | null) => void;
@@ -888,6 +906,78 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
     return updated;
   },
 
+  reorderTasks: async ({ taskId, targetStatusId, targetListId, orderedTaskIds }) => {
+    const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
+    const previousTasks = get().tasks;
+    const orderIndexMap = new Map(orderedTaskIds.map((id, idx) => [id, idx]));
+
+    // Optimistic board movement & ordering
+    set((state) => ({
+      tasks: state.tasks.map((t) => {
+        const nextOrder = orderIndexMap.get(t.id);
+        if (t.id === taskId) {
+          return {
+            ...t,
+            ...(targetStatusId !== undefined ? { statusId: targetStatusId } : {}),
+            ...(targetListId !== undefined ? { listId: targetListId } : {}),
+            ...(nextOrder !== undefined ? { order: nextOrder } : {}),
+          };
+        }
+        if (nextOrder !== undefined) {
+          return { ...t, order: nextOrder };
+        }
+        return t;
+      }),
+    }));
+
+    try {
+      const result = await workspaceService.reorderTasks(wsId, {
+        taskId,
+        targetStatusId,
+        targetListId,
+        orderedTaskIds,
+      });
+      get().applyReorderedTasksFromSocket({
+        task: result.task,
+        orderedTaskIds: result.orderedTaskIds,
+      });
+      return result.task;
+    } catch (err) {
+      // Roll back optimistic state cleanly on API/permission failure
+      set({ tasks: previousTasks });
+      throw err;
+    }
+  },
+
+  addTaskDependency: async (taskId, dependsOnTaskId) => {
+    const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
+    await workspaceService.addTaskDependency(wsId, taskId, dependsOnTaskId);
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId && !t.dependencyTaskIds.includes(dependsOnTaskId)
+          ? { ...t, dependencyTaskIds: [...t.dependencyTaskIds, dependsOnTaskId] }
+          : t
+      ),
+    }));
+  },
+
+  removeTaskDependency: async (taskId, dependsOnTaskId) => {
+    const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
+    await workspaceService.removeTaskDependency(wsId, taskId, dependsOnTaskId);
+    set((state) => ({
+      tasks: state.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              dependencyTaskIds: t.dependencyTaskIds.filter(
+                (id) => id !== dependsOnTaskId
+              ),
+            }
+          : t
+      ),
+    }));
+  },
+
   deleteTask: async (taskId) => {
     const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
     const existing = get().tasks.find((t) => t.id === taskId);
@@ -1402,6 +1492,23 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
       };
     }),
 
+  applyReorderedTasksFromSocket: ({ task, orderedTaskIds }) =>
+    set((state) => {
+      if (state.activeWorkspaceId && task.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      const orderIndexMap = new Map(orderedTaskIds.map((id, idx) => [id, idx]));
+      const exists = state.tasks.some((t) => t.id === task.id);
+      const mapped = state.tasks.map((t) => {
+        if (t.id === task.id) return task;
+        const nextOrder = orderIndexMap.get(t.id);
+        return nextOrder !== undefined ? { ...t, order: nextOrder } : t;
+      });
+      return {
+        tasks: exists ? mapped : [task, ...mapped],
+      };
+    }),
+
   removeTaskFromSocket: (taskId) =>
     set((state) => ({
       tasks: state.tasks.filter((t) => t.id !== taskId),
@@ -1529,6 +1636,75 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         chatRooms: nextRooms,
       };
     }),
+
+  upsertDocFromSocket: (doc) =>
+    set((state) => {
+      if (state.activeWorkspaceId && doc.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      if (doc.isArchived) {
+        return {
+          docs: state.docs.filter((d) => d.id !== doc.id),
+        };
+      }
+      const exists = state.docs.some((d) => d.id === doc.id);
+      return {
+        docs: exists
+          ? state.docs.map((d) => (d.id === doc.id ? doc : d))
+          : [doc, ...state.docs],
+      };
+    }),
+
+  removeDocFromSocket: (docId) =>
+    set((state) => ({
+      docs: state.docs.filter((d) => d.id !== docId),
+    })),
+
+  upsertGoalFromSocket: (goal) =>
+    set((state) => {
+      if (state.activeWorkspaceId && goal.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      if (goal.isArchived) {
+        return {
+          goals: state.goals.filter((g) => g.id !== goal.id),
+        };
+      }
+      const exists = state.goals.some((g) => g.id === goal.id);
+      return {
+        goals: exists
+          ? state.goals.map((g) => (g.id === goal.id ? goal : g))
+          : [goal, ...state.goals],
+      };
+    }),
+
+  removeGoalFromSocket: (goalId) =>
+    set((state) => ({
+      goals: state.goals.filter((g) => g.id !== goalId),
+    })),
+
+  upsertFormFromSocket: (form) =>
+    set((state) => {
+      if (state.activeWorkspaceId && form.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      if (form.isArchived) {
+        return {
+          forms: state.forms.filter((f) => f.id !== form.id),
+        };
+      }
+      const exists = state.forms.some((f) => f.id === form.id);
+      return {
+        forms: exists
+          ? state.forms.map((f) => (f.id === form.id ? form : f))
+          : [form, ...state.forms],
+      };
+    }),
+
+  removeFormFromSocket: (formId) =>
+    set((state) => ({
+      forms: state.forms.filter((f) => f.id !== formId),
+    })),
 
   setActiveSpace: (spaceId) => set({ activeSpaceId: spaceId }),
   setActiveList: (listId) =>

@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   CheckSquare,
   Clock,
+  GitBranch,
   MessageSquare,
   Play,
   Plus,
@@ -12,6 +14,7 @@ import {
   Timer,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -90,6 +93,12 @@ export function TaskDetailDialog({
   const deleteTask = useWorkspaceStore((state) => state.deleteTask);
   const toggleSubtask = useWorkspaceStore((state) => state.toggleSubtask);
   const addSubtask = useWorkspaceStore((state) => state.addSubtask);
+  const addTaskDependency = useWorkspaceStore(
+    (state) => state.addTaskDependency
+  );
+  const removeTaskDependency = useWorkspaceStore(
+    (state) => state.removeTaskDependency
+  );
   const startTimer = useWorkspaceStore((state) => state.startTimer);
   const stopTimer = useWorkspaceStore((state) => state.stopTimer);
 
@@ -130,10 +139,13 @@ export function TaskDetailDialog({
     taskId: string;
     title: string;
     desc: string;
+    startDate: string;
     dueDate: string;
     estimate: string;
   } | null>(null);
   const [subtaskTitle, setSubtaskTitle] = React.useState("");
+  const [depTaskToAdd, setDepTaskToAdd] = React.useState("");
+  const [depBusy, setDepBusy] = React.useState(false);
   const [commentsState, setCommentsState] = React.useState<{
     taskId: string;
     items: CommentWithAuthor[];
@@ -153,6 +165,12 @@ export function TaskDetailDialog({
     task && draftState?.taskId === task.id
       ? draftState.desc
       : (task?.description ?? "");
+  const startDateDraft =
+    task && draftState?.taskId === task.id
+      ? draftState.startDate
+      : task?.startDate
+        ? task.startDate.slice(0, 10)
+        : "";
   const dueDateDraft =
     task && draftState?.taskId === task.id
       ? draftState.dueDate
@@ -170,6 +188,7 @@ export function TaskDetailDialog({
     patch: Partial<{
       title: string;
       desc: string;
+      startDate: string;
       dueDate: string;
       estimate: string;
     }>
@@ -179,6 +198,7 @@ export function TaskDetailDialog({
       taskId: task.id,
       title: patch.title ?? titleDraft,
       desc: patch.desc ?? descDraft,
+      startDate: patch.startDate ?? startDateDraft,
       dueDate: patch.dueDate ?? dueDateDraft,
       estimate: patch.estimate ?? estimateDraft,
     });
@@ -342,6 +362,9 @@ export function TaskDetailDialog({
       await updateTask(task.id, {
         title: trimmedTitle,
         description: descDraft,
+        startDate: startDateDraft
+          ? new Date(`${startDateDraft}T09:00:00.000Z`).toISOString()
+          : null,
         dueDate: dueDateDraft
           ? new Date(`${dueDateDraft}T17:00:00.000Z`).toISOString()
           : null,
@@ -699,7 +722,18 @@ export function TaskDetailDialog({
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="td-start" className="text-xs">
+                    Start date
+                  </Label>
+                  <Input
+                    id="td-start"
+                    type="date"
+                    value={startDateDraft}
+                    onChange={(e) => updateDraft({ startDate: e.target.value })}
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="td-due" className="text-xs">
                     Due date
@@ -713,7 +747,7 @@ export function TaskDetailDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="td-est" className="text-xs">
-                    Estimated time (minutes)
+                    Estimated (mins)
                   </Label>
                   <Input
                     id="td-est"
@@ -825,6 +859,133 @@ export function TaskDetailDialog({
                   <span>Add</span>
                 </Button>
               </form>
+            )}
+          </div>
+
+          {/* Task Dependencies (Blocked by) */}
+          <div className="space-y-2.5 rounded-xl border border-border p-4">
+            <Label className="flex items-center gap-1.5 text-xs">
+              <GitBranch className="size-3.5 text-muted-foreground" />
+              <span>Blocked by ({task.dependencyTaskIds.length})</span>
+            </Label>
+
+            {task.dependencyTaskIds.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No blocking dependencies linked.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {task.dependencyTaskIds.map((depId) => {
+                  const depTask = tasks.find((t) => t.id === depId);
+                  if (!depTask) return null;
+                  const blockerEnd = depTask.dueDate ?? depTask.startDate;
+                  const targetStart = task.startDate ?? task.dueDate;
+                  const hasConflict = Boolean(
+                    blockerEnd &&
+                      targetStart &&
+                      new Date(blockerEnd).setHours(0, 0, 0, 0) >
+                        new Date(targetStart).setHours(0, 0, 0, 0)
+                  );
+                  return (
+                    <div
+                      key={depId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium text-foreground">
+                          {depTask.title}
+                        </span>
+                        {hasConflict && (
+                          <Badge
+                            variant="outline"
+                            className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                          >
+                            <AlertTriangle className="size-2.5" />
+                            <span>Schedule overlap</span>
+                          </Badge>
+                        )}
+                      </div>
+                      {can("task:update") && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          disabled={depBusy}
+                          aria-label={`Remove dependency ${depTask.title}`}
+                          onClick={async () => {
+                            setDepBusy(true);
+                            try {
+                              await removeTaskDependency(task.id, depId);
+                              toast.success("Dependency removed");
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Could not remove dependency."
+                              );
+                            } finally {
+                              setDepBusy(false);
+                            }
+                          }}
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {can("task:update") && (
+              <div className="flex gap-2 pt-1">
+                <Select value={depTaskToAdd} onValueChange={setDepTaskToAdd}>
+                  <SelectTrigger className="h-8 flex-1 text-xs">
+                    <SelectValue placeholder="Link blocking task..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {tasks
+                      .filter(
+                        (t) =>
+                          t.id !== task.id &&
+                          !t.isArchived &&
+                          !task.dependencyTaskIds.includes(t.id)
+                      )
+                      .slice(0, 40)
+                      .map((candidate) => (
+                        <SelectItem key={candidate.id} value={candidate.id}>
+                          {candidate.title}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!depTaskToAdd || depBusy}
+                  onClick={async () => {
+                    if (!depTaskToAdd) return;
+                    setDepBusy(true);
+                    try {
+                      await addTaskDependency(task.id, depTaskToAdd);
+                      setDepTaskToAdd("");
+                      toast.success("Blocking dependency linked");
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not add dependency."
+                      );
+                    } finally {
+                      setDepBusy(false);
+                    }
+                  }}
+                >
+                  <Plus className="size-3.5" />
+                  <span>Link</span>
+                </Button>
+              </div>
             )}
           </div>
 

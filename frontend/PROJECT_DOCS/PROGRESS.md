@@ -1,8 +1,8 @@
 # Progress Tracker — PulseFlow (`pulseflow-web`)
 
-**Last Updated:** 2026-12-11  
-**Current Milestone:** Task Detail Modal, Dashboards Analytics, Persistent Timer & Account Profile Complete  
-**Next Milestone / Task:** Phase 07 — Full Multi-View Task Engines (Kanban Board, Calendar, Timeline) & Docs/Goals/Forms Editors
+**Last Updated:** 2026-12-14  
+**Current Milestone:** Phase 07 / Advanced Collaboration Modules (Docs, Goals, Forms & Whiteboards) Complete  
+**Next Milestone / Task:** Production Hardening & Final Deployment Prep
 
 ---
 
@@ -14,7 +14,8 @@
 | **Phase 05 — Workspace Hierarchy** | Full CRUD + archive/restore for Workspaces, Spaces, Folders, direct/nested Lists; Public/Private controls; Space member management; Custom Statuses & Fields CRUD; sidebar `SpaceTree` sync; ADR-009 nav consolidation | `DONE` |
 | **Phase 05.5 — Real-Time Socket.IO, Inbox Chat, Task Estimates & Workload** | `socket.io-client` real-time sync (`SocketSyncProvider`), Inbox 1-on-1 member chat (`+` member picker + live typing/messages), optional task time estimate in `QuickCreateDialog`, assignee-only Start Timer across `/my-tasks`, `/spaces`, and `/time-tracking`, Team Workload tab (`time:view_all`), and friendly API error sanitization | `DONE` |
 | **Phase 06 — Task Management, Dashboards & Account UX** | `TaskDetailDialog` (status, priority, assignees, estimate, subtasks, comments, assignee timer), My Tasks (`Assigned to Me` + `Created by Me`), interactive `/dashboards` analytics + custom widget boards, persistent DB timer + tab-close save, top-right Profile & Password editor, hidden unauthorized buttons, and production copy cleanup | `DONE` |
-| **Phases 07–11 — Views, Docs/Goals/Forms & Whiteboards** | Kanban/Calendar/Timeline task views and rich editors for Docs, Goals, Forms, Whiteboards | `NEXT` |
+| **Phase 07 — Multi-View Task Engines (Kanban, Calendar & Timeline)** | Shared `TaskViewsWorkspace` (`List`, `Kanban`, `Calendar`, `Timeline`), `@dnd-kit` Kanban drag/reorder + `PATCH /tasks/reorder`, `date-fns` Month/Week/Day Calendar with drag-to-reschedule & unscheduled drawer, interactive Gantt Timeline with pointer drag/resize & SVG dependency arrows, `TaskDetailDialog` start dates & dependency links, private-space-safe Socket.IO sync (`task:reordered`), and `PHASE_06_MULTI_VIEW_TASK_ENGINES.md` | `DONE` |
+| **Phases 08–11 — Docs, Goals, Forms & Whiteboards (`PHASE_07_ADVANCED_MODULES.md`)** | Tiptap collaborative Docs (slash commands, tables, checklists, Cloudinary images, versions/restore, comments, private sharing), Goals/OKRs (5 target types, auto task-progress recalculation, SVG history chart), Dynamic `@dnd-kit` Forms (15 fields, public `/f/[slug]`, Cloudinary uploads, CSV export, convert-to-task), and Collaborative Infinite Whiteboards (`PulseFlowCanvasEngine`, cursors, snapshots, spatial comments, entity cards) | `DONE` |
 
 ---
 

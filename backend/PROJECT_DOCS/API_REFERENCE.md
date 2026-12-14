@@ -125,7 +125,8 @@
 
 | Method | Path | Permission | Query / Body | Response `data` | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/tasks` | `task:view` | Query: `spaceId?, folderId?, listId?, statusId?, priority?, assigneeId?, reporterId?, tag?, isArchived?, search?, page?, limit?, sort?` | `TaskDto[]` (`meta`) | `200` |
+| `GET` | `/tasks` | `task:view` | Query: `spaceId?, folderId?, listId?, statusId?, priority?, assigneeId?, reporterId?, tag?, isArchived?, search?, dueDateFrom?, dueDateTo?, startDateFrom?, startDateTo?, unscheduled?, page?, limit?, sort?` | `TaskDto[]` (`meta`) | `200` |
+| `PATCH` | `/tasks/reorder` | `task:update` + CSRF | `{ taskId, targetStatusId?, targetListId?, orderedTaskIds[] }` | `{ task, orderedTaskIds }` | `200` |
 | `POST` | `/tasks` | `task:create` (+ `task:assign` if assignees) + CSRF | `{ listId, spaceId?, folderId?, title, description?, statusId?, priority?, assigneeIds?, tags?, dueDate?, startDate?, estimatedMinutes?, storyPoints?, customFieldValues?, order? }` | `{ task }` | `201` |
 | `GET` | `/tasks/:taskId` | `task:view` | — | `{ task }` | `200` |
 | `PATCH` | `/tasks/:taskId` | `task:update` (+ `task:assign` if assignees change) + CSRF | Partial task update | `{ task }` | `200` |

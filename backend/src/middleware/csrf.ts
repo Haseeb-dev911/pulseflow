@@ -44,6 +44,10 @@ function isCsrfExempt(req: Request): boolean {
     return true;
   }
 
+  if (!hasAuthToken && normalizedPath.startsWith("/api/v1/public/forms/")) {
+    return true;
+  }
+
   if (
     !hasAuthToken &&
     normalizedPath === "/api/v1/invitations/decline" &&

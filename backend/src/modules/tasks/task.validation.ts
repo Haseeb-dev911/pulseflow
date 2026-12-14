@@ -41,17 +41,25 @@ export const listTasksQuerySchema = z.object({
   tag: z.string().trim().min(1).max(50).optional(),
   isArchived: booleanStringSchema.optional(),
   search: z.string().trim().min(1).max(200).optional(),
+  dueDateFrom: dateInputSchema.optional(),
+  dueDateTo: dateInputSchema.optional(),
+  startDateFrom: dateInputSchema.optional(),
+  startDateTo: dateInputSchema.optional(),
+  unscheduled: booleanStringSchema.optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   sort: z
     .enum([
       "order",
+      "statusOrder",
       "createdAt",
       "-createdAt",
       "updatedAt",
       "-updatedAt",
       "dueDate",
       "-dueDate",
+      "startDate",
+      "-startDate",
       "priority",
       "-priority",
     ])
@@ -117,6 +125,15 @@ export const addTaskDependencySchema = z
   })
   .strict();
 
+export const reorderTasksSchema = z
+  .object({
+    taskId: objectIdSchema,
+    targetStatusId: objectIdSchema.optional(),
+    targetListId: objectIdSchema.optional(),
+    orderedTaskIds: z.array(objectIdSchema).min(1).max(200),
+  })
+  .strict();
+
 export type TaskWorkspaceParamsDto = z.infer<typeof taskWorkspaceParamsSchema>;
 export type TaskItemParamsDto = z.infer<typeof taskItemParamsSchema>;
 export type TaskDependencyParamsDto = z.infer<typeof taskDependencyParamsSchema>;
@@ -124,3 +141,4 @@ export type ListTasksQueryDto = z.infer<typeof listTasksQuerySchema>;
 export type CreateTaskDto = z.infer<typeof createTaskSchema>;
 export type UpdateTaskDto = z.infer<typeof updateTaskSchema>;
 export type AddTaskDependencyDto = z.infer<typeof addTaskDependencySchema>;
+export type ReorderTasksDto = z.infer<typeof reorderTasksSchema>;

@@ -82,6 +82,7 @@ The schema spans **26 collections** across five logical domains:
 | | `{ workspaceId: 1, listId: 1, isArchived: 1, statusId: 1, order: 1 }` | Board/list task queries |
 | | `{ workspaceId: 1, spaceId: 1, isArchived: 1 }` | Space-scoped task queries & snapshot |
 | | `{ workspaceId: 1, assigneeIds: 1, dueDate: 1 }` | Assignee & due-date filters |
+| | `{ workspaceId: 1, isArchived: 1, dueDate: 1, startDate: 1 }` | Calendar & Timeline date-range / unscheduled queries |
 | | `{ workspaceId: 1, title: "text", key: "text", tags: "text" }` | **Text** search index |
 | `subtasks` | `{ workspaceId: 1, taskId: 1, order: 1 }` | Batch subtask hydration |
 | `task_dependencies` | `{ workspaceId: 1, taskId: 1, dependsOnTaskId: 1 }` | **Unique** edge deduplication |

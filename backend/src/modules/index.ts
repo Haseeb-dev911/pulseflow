@@ -39,7 +39,7 @@ import { folderRepository } from "./folders/folder.repository.js";
 import { foldersRouter } from "./folders/folder.routes.js";
 import { toFormDto } from "./forms/form.model.js";
 import { formRepository } from "./forms/form.repository.js";
-import { formsRouter } from "./forms/form.routes.js";
+import { formsRouter, publicFormsRouter } from "./forms/form.routes.js";
 import { toGoalDto } from "./goals/goal.model.js";
 import { goalRepository } from "./goals/goal.repository.js";
 import { goalsRouter } from "./goals/goal.routes.js";
@@ -83,6 +83,8 @@ import { userRepository } from "./users/user.repository.js";
 import { usersRouter } from "./users/user.routes.js";
 import { registerWorkspaceHooks } from "./workspaces/workspace-hooks.port.js";
 import { toWorkspaceContextData } from "./workspaces/workspace.model.js";
+import { whiteboardRepository } from "./whiteboards/whiteboard.repository.js";
+import { whiteboardsRouter } from "./whiteboards/whiteboard.routes.js";
 import { workspaceRepository } from "./workspaces/workspace.repository.js";
 import { workspacesRouter } from "./workspaces/workspace.routes.js";
 
@@ -183,6 +185,13 @@ export function ensureModulesInitialized(): void {
       );
       const visibleSpaceIds = visibleSpaces.map((s) => s._id.toString());
       const visibleSpaceSet = new Set(visibleSpaceIds);
+      const userTeams = await TeamModel.find(
+        { workspaceId, $or: [{ leadId: userId }, { memberIds: userId }] },
+        { _id: 1 }
+      )
+        .lean()
+        .exec();
+      const userTeamIds = userTeams.map((t) => t._id.toString());
 
       const [
         folderDocs,
@@ -219,8 +228,19 @@ export function ensureModulesInitialized(): void {
         customStatusRepository.findAllInWorkspace(workspaceId),
         customFieldRepository.findAllInWorkspace(workspaceId),
         notificationRepository.listRecentForRecipient(workspaceId, userId, 50),
-        documentRepository.findVisibleInWorkspace(workspaceId, visibleSpaceIds),
-        goalRepository.findVisibleInWorkspace(workspaceId, visibleSpaceIds),
+        documentRepository.findVisibleInWorkspace(
+          workspaceId,
+          userId,
+          canManageWorkspace,
+          visibleSpaceIds
+        ),
+        goalRepository.findVisibleInWorkspace(
+          workspaceId,
+          userId,
+          canManageWorkspace,
+          visibleSpaceIds,
+          userTeamIds
+        ),
         formRepository.findVisibleInWorkspace(workspaceId, visibleSpaceIds),
         dashboardRepository.findVisibleForUser(workspaceId, userId),
         commentService.listRecentWorkspaceComments(
@@ -282,6 +302,7 @@ export function ensureModulesInitialized(): void {
         documentRepository.deleteAllInWorkspace(workspaceId, session),
         goalRepository.deleteAllInWorkspace(workspaceId, session),
         formRepository.deleteAllInWorkspace(workspaceId, session),
+        whiteboardRepository.deleteAllInWorkspace(workspaceId, session),
         TeamModel.deleteMany({ workspaceId }, opts).exec(),
       ]);
     },
@@ -351,6 +372,8 @@ apiV1Router.use("/workspaces/:workspaceId/dashboards", dashboardsRouter);
 apiV1Router.use("/workspaces/:workspaceId/documents", documentsRouter);
 apiV1Router.use("/workspaces/:workspaceId/goals", goalsRouter);
 apiV1Router.use("/workspaces/:workspaceId/forms", formsRouter);
+apiV1Router.use("/public/forms", publicFormsRouter);
+apiV1Router.use("/workspaces/:workspaceId/whiteboards", whiteboardsRouter);
 apiV1Router.use("/workspaces/:workspaceId/search", searchRouter);
 
 export default apiV1Router;

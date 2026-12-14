@@ -4,6 +4,26 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [M11] — Phase 2 Advanced Collaboration Modules & Cloudinary Storage (`2026-12-14`)
+- **Cloudinary Storage Diagnostics (`backend/.env`):**
+  - Removed duplicate blank `CLOUDINARY_CLOUD_NAME=`, `CLOUDINARY_API_KEY=`, and `CLOUDINARY_API_SECRET=` keys and switched `STORAGE_PROVIDER=cloudinary`; verified live upload/stream/delete against Cloudinary API.
+- **Docs Collaboration (`src/modules/documents/`, `socket.server.ts`):**
+  - Added `DocumentVersion` (`document_versions`), `DocumentComment` (`document_comments`), and `DocumentMedia` (`document_media`) collections, `visibility` (`WORKSPACE | PRIVATE`), `isArchived`, `linkedTaskIds`, version restore, Cloudinary inline image streaming, and authorized `doc:join`/`doc:leave`/`doc:sync` Socket.IO rooms.
+- **Goals & Automated OKRs (`src/modules/goals/`, `src/modules/tasks/task.service.ts`):**
+  - Added `GoalProgressHistory` (`goal_progress_history`), 5 target types (`NUMBER`, `CURRENCY`, `PERCENTAGE`, `BOOLEAN`, `TASK`), team/private goal ACLs, target progress endpoint, and automatic `goalService.recalculateGoalsForTask()` triggers in `TaskService`.
+- **Forms & Public Intake (`src/modules/forms/`, `src/middleware/csrf.ts`, `rate-limit.ts`):**
+  - Expanded fields to 15 types with validation rules, added `FormUpload` (`form_uploads`), `/api/v1/public/forms/:slugOrId` public endpoints (`PublicFormDto`), CSRF exemption strictly for unauthenticated public submissions, rate limiting, CSV export, and idempotent `convert-task`.
+- **Whiteboards Engine (`src/modules/whiteboards/`, `socket.server.ts`):**
+  - Added `Whiteboard`, `WhiteboardObject` (`whiteboard_objects`), `WhiteboardSnapshot` (`whiteboard_snapshots`), and `WhiteboardComment` (`whiteboard_comments`) collections, atomic `bulkWrite` sync, entity card cross-tenant validation, snapshot restore, and `whiteboard:join`/`whiteboard:leave`/`whiteboard:cursor` Socket.IO collaboration.
+
+## [M10] — Multi-View Task Engine Support & Private-Space Socket Scoping (`2026-12-14`)
+- **Atomic Kanban Reorder (`src/modules/tasks/`):**
+  - Added `PATCH /api/v1/workspaces/:workspaceId/tasks/reorder` (`reorderTasksController`, `taskService.reorderTasks()`, `taskRepository.reorderBatchInWorkspace()`) executing atomic `bulkWrite` order updates and status transitions inside `withTransaction`.
+- **Date-Range & Unscheduled Filters (`task.model.ts`, `task.validation.ts`, `task.repository.ts`):**
+  - Added `{ workspaceId: 1, isArchived: 1, dueDate: 1, startDate: 1 }` compound index and `dueDateFrom`, `dueDateTo`, `startDateFrom`, `startDateTo`, `unscheduled`, and `statusOrder`/`startDate`/`-startDate` query options to `GET /tasks`.
+- **Private-Space Socket.IO Fan-Out (`task.service.ts`):**
+  - Added `emitTaskRealtime()` so task updates, deletions, reorders, and dependency mutations broadcast to `workspace:{id}` only for public spaces and strictly to authorized user rooms (`space.memberIds`, `OWNER`/`ADMIN`, `reporterId`, `assigneeIds`) for private spaces.
+
 ## [M9] — Dashboard Analytics, Strict Task/Time Ownership & HTTP Request Console (`2026-12-11`)
 - **Dashboard Analytics (`src/modules/dashboards/`):**
   - Added `GET /api/v1/workspaces/:workspaceId/dashboards/analytics` (`dashboard:view`) computing live KPIs, status breakdown, priority distribution, space completion progress, member workload, 7-day velocity, and recent workspace activity.

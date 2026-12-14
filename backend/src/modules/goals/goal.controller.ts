@@ -10,8 +10,10 @@ import { goalService } from "./goal.service.js";
 import type {
   CreateGoalDto,
   GoalItemParamsDto,
+  GoalTargetParamsDto,
   ListGoalsQueryDto,
   UpdateGoalDto,
+  UpdateGoalTargetProgressDto,
 } from "./goal.validation.js";
 
 export async function listGoalsController(
@@ -32,6 +34,29 @@ export async function listGoalsController(
       query
     );
     sendSuccess(res, goals, "Goals retrieved successfully.");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getGoalController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
+    const canManageWorkspace = hasPermission(
+      req.membership!.role,
+      "workspace:manage"
+    );
+    const goal = await goalService.getGoalById(
+      req.workspace!.id,
+      req.user!.id,
+      canManageWorkspace,
+      goalId
+    );
+    sendSuccess(res, goal, "Goal retrieved successfully.");
   } catch (error) {
     next(error);
   }
@@ -80,6 +105,57 @@ export async function updateGoalController(
       body
     );
     sendSuccess(res, goal, "Goal updated successfully.");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateGoalTargetProgressController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { goalId, targetId } = getValidatedParams<GoalTargetParamsDto>(req);
+    const body = getValidatedBody<UpdateGoalTargetProgressDto>(req);
+    const canManageWorkspace = hasPermission(
+      req.membership!.role,
+      "workspace:manage"
+    );
+    const canManageGoals = hasPermission(req.membership!.role, "goal:manage");
+    const goal = await goalService.updateTargetProgress(
+      req.workspace!.id,
+      req.user!.id,
+      canManageWorkspace,
+      canManageGoals,
+      goalId,
+      targetId,
+      body
+    );
+    sendSuccess(res, goal, "Target progress updated successfully.");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listGoalHistoryController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
+    const canManageWorkspace = hasPermission(
+      req.membership!.role,
+      "workspace:manage"
+    );
+    const history = await goalService.listGoalHistory(
+      req.workspace!.id,
+      req.user!.id,
+      canManageWorkspace,
+      goalId
+    );
+    sendSuccess(res, { history }, "Goal progress history retrieved successfully.");
   } catch (error) {
     next(error);
   }

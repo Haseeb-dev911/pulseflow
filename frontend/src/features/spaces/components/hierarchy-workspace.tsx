@@ -42,6 +42,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { PermissionGuard, usePermission } from "@/features/permissions";
 import { TaskDetailDialog } from "@/features/tasks/components/task-detail-dialog";
+import { TaskViewsWorkspace } from "@/features/tasks/components/task-views-workspace";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { Folder, List, Space } from "@/types";
@@ -78,6 +79,7 @@ export function HierarchyWorkspace() {
   const lists = useWorkspaceStore((state) => state.lists);
   const tasks = useWorkspaceStore((state) => state.tasks);
   const statuses = useWorkspaceStore((state) => state.statuses);
+  const customFields = useWorkspaceStore((state) => state.customFields);
   const members = useWorkspaceStore((state) => state.members);
   const activeTimer = useWorkspaceStore((state) => state.activeTimer);
   const startTimer = useWorkspaceStore((state) => state.startTimer);
@@ -106,6 +108,7 @@ export function HierarchyWorkspace() {
   const canCreateList = usePermission("list:create");
   const canUpdateList = usePermission("list:update");
   const canDeleteList = usePermission("list:delete");
+  const canCreateTask = usePermission("task:create");
   const canTrackTime = usePermission("time:track");
 
   const [hierarchySearch, setHierarchySearch] = React.useState("");
@@ -1221,171 +1224,188 @@ export function HierarchyWorkspace() {
                     )}
                   </section>
 
-                  {/* Tasks Preview for Selected Space or List */}
-                  <section className="rounded-xl border border-border bg-card">
-                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                  {/* Multi-View Task Engine (List, Kanban, Calendar, Timeline) for Selected Space or List */}
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between px-1">
                       <h3 className="text-sm font-semibold text-foreground">
-                        Tasks in {selectedList ? selectedList.name : selectedSpace.name} ({visibleTasks.length})
+                        Tasks in {selectedList ? selectedList.name : selectedSpace.name}
                       </h3>
                       <span className="text-[11px] text-muted-foreground">
-                        Click any task to open details
+                        Switch views or click any task to open details
                       </span>
                     </div>
-                    {visibleTasks.length === 0 ? (
-                      <p className="px-4 py-4 text-xs text-muted-foreground">
-                        No active tasks in this scope yet.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-border">
-                        {visibleTasks.slice(0, 15).map((task) => {
-                          const status = statuses.find(
-                            (s) => s.id === task.statusId
-                          );
-                          const isAssignedToMe = Boolean(
-                            user && task.assigneeIds.includes(user.id)
-                          );
-                          const isRunningThisTask =
-                            activeTimer?.taskId === task.id;
-                          const assignees = Array.from(
-                            new Set(task.assigneeIds)
-                          )
-                            .map((id) => members.find((m) => m.userId === id)?.user)
-                            .filter((u): u is NonNullable<typeof u> => Boolean(u));
 
-                          return (
-                            <div
-                              key={task.id}
-                              onClick={() => setSelectedTaskId(task.id)}
-                              className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 transition-colors hover:bg-muted/40"
-                            >
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <span className="truncate text-xs font-medium text-foreground">
-                                  {task.title}
-                                </span>
-                              </div>
+                    <TaskViewsWorkspace
+                      scopeKey={selectedList?.id ?? selectedSpace.id}
+                      tasks={visibleTasks}
+                      statuses={statuses}
+                      customFields={customFields}
+                      members={members}
+                      initialView={
+                        selectedList?.defaultView ?? selectedSpace.defaultView
+                      }
+                      defaultSpaceId={selectedSpace.id}
+                      defaultListId={selectedList?.id}
+                      canCreateTask={canCreateTask}
+                      emptyTitle={`No tasks in ${selectedList ? selectedList.name : selectedSpace.name}`}
+                      emptyDescription="Create a task or adjust your active filters."
+                      renderListView={(filteredTasks, openTask) => (
+                        <div className="divide-y divide-border rounded-xl border border-border bg-card">
+                          {filteredTasks.map((task) => {
+                            const status = statuses.find(
+                              (s) => s.id === task.statusId
+                            );
+                            const isAssignedToMe = Boolean(
+                              user && task.assigneeIds.includes(user.id)
+                            );
+                            const isRunningThisTask =
+                              activeTimer?.taskId === task.id;
+                            const assignees = Array.from(
+                              new Set(task.assigneeIds)
+                            )
+                              .map((id) =>
+                                members.find((m) => m.userId === id)?.user
+                              )
+                              .filter((u): u is NonNullable<typeof u> =>
+                                Boolean(u)
+                              );
+
+                            return (
                               <div
-                                className="flex flex-wrap items-center gap-2"
-                                onClick={(e) => e.stopPropagation()}
+                                key={task.id}
+                                onClick={() => openTask(task.id)}
+                                className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 transition-colors hover:bg-muted/40"
                               >
-                                {assignees.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {assignees.slice(0, 2).map((assignee) => (
-                                      <Badge
-                                        key={assignee.id}
-                                        variant="secondary"
-                                        className="gap-1 py-0.5 pl-1 pr-2 text-[10.5px]"
-                                      >
-                                        <Avatar className="size-4">
-                                          <AvatarFallback
-                                            className="text-[8px] font-semibold text-white"
-                                            style={{
-                                              backgroundColor:
-                                                assignee.avatarColor ?? "#6366F1",
-                                            }}
-                                          >
-                                            {assignee.initials}
-                                          </AvatarFallback>
-                                        </Avatar>
-                                        <span>{assignee.name}</span>
-                                      </Badge>
-                                    ))}
-                                    {assignees.length > 2 && (
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span className="truncate text-xs font-medium text-foreground">
+                                    {task.title}
+                                  </span>
+                                </div>
+                                <div
+                                  className="flex flex-wrap items-center gap-2"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {assignees.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {assignees.slice(0, 2).map((assignee) => (
+                                        <Badge
+                                          key={assignee.id}
+                                          variant="secondary"
+                                          className="gap-1 py-0.5 pl-1 pr-2 text-[10.5px]"
+                                        >
+                                          <Avatar className="size-4">
+                                            <AvatarFallback
+                                              className="text-[8px] font-semibold text-white"
+                                              style={{
+                                                backgroundColor:
+                                                  assignee.avatarColor ??
+                                                  "#6366F1",
+                                              }}
+                                            >
+                                              {assignee.initials}
+                                            </AvatarFallback>
+                                          </Avatar>
+                                          <span>{assignee.name}</span>
+                                        </Badge>
+                                      ))}
+                                      {assignees.length > 2 && (
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[10px]"
+                                        >
+                                          +{assignees.length - 2}
+                                        </Badge>
+                                      )}
+                                    </div>
+                                  )}
+                                  {task.estimatedMinutes !== undefined &&
+                                    task.estimatedMinutes > 0 && (
                                       <Badge
                                         variant="outline"
-                                        className="text-[10px]"
+                                        className="font-mono text-[10px] text-muted-foreground"
                                       >
-                                        +{assignees.length - 2}
+                                        Est {Math.floor(task.estimatedMinutes / 60)}h{" "}
+                                        {task.estimatedMinutes % 60}m
                                       </Badge>
                                     )}
-                                  </div>
-                                )}
-                                {task.estimatedMinutes !== undefined &&
-                                  task.estimatedMinutes > 0 && (
+                                  {status && (
                                     <Badge
                                       variant="outline"
-                                      className="font-mono text-[10px] text-muted-foreground"
+                                      className="gap-1.5 text-[10.5px]"
                                     >
-                                      Est {Math.floor(task.estimatedMinutes / 60)}h{" "}
-                                      {task.estimatedMinutes % 60}m
+                                      <span
+                                        className="size-1.5 rounded-full"
+                                        style={{ backgroundColor: status.color }}
+                                      />
+                                      <span>{status.name}</span>
                                     </Badge>
                                   )}
-                                {status && (
                                   <Badge
-                                    variant="outline"
-                                    className="gap-1.5 text-[10.5px]"
+                                    variant="secondary"
+                                    className="font-mono text-[10px]"
                                   >
-                                    <span
-                                      className="size-1.5 rounded-full"
-                                      style={{ backgroundColor: status.color }}
-                                    />
-                                    <span>{status.name}</span>
+                                    {task.priority}
                                   </Badge>
-                                )}
-                                <Badge
-                                  variant="secondary"
-                                  className="font-mono text-[10px]"
-                                >
-                                  {task.priority}
-                                </Badge>
-                                {canTrackTime && isAssignedToMe && (
-                                  isRunningThisTask && activeTimer ? (
-                                    <Button
-                                      type="button"
-                                      size="xs"
-                                      variant="destructive"
-                                      onClick={async () => {
-                                        try {
-                                          await stopTimer(activeTimer.id);
-                                          toast.success("Timer stopped");
-                                        } catch (err) {
-                                          toast.error(
-                                            err instanceof Error
-                                              ? err.message
-                                              : "Could not stop timer."
-                                          );
+                                  {canTrackTime &&
+                                    isAssignedToMe &&
+                                    (isRunningThisTask && activeTimer ? (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="destructive"
+                                        onClick={async () => {
+                                          try {
+                                            await stopTimer(activeTimer.id);
+                                            toast.success("Timer stopped");
+                                          } catch (err) {
+                                            toast.error(
+                                              err instanceof Error
+                                                ? err.message
+                                                : "Could not stop timer."
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        <Square className="size-3" />
+                                        <span>Stop</span>
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={Boolean(activeTimer)}
+                                        title={
+                                          activeTimer
+                                            ? "Stop your running timer first"
+                                            : "Start timer on your assigned task"
                                         }
-                                      }}
-                                    >
-                                      <Square className="size-3" />
-                                      <span>Stop</span>
-                                    </Button>
-                                  ) : (
-                                    <Button
-                                      type="button"
-                                      size="xs"
-                                      variant="outline"
-                                      disabled={Boolean(activeTimer)}
-                                      title={
-                                        activeTimer
-                                          ? "Stop your running timer first"
-                                          : "Start timer on your assigned task"
-                                      }
-                                      onClick={async () => {
-                                        try {
-                                          await startTimer({ taskId: task.id });
-                                          toast.success(
-                                            `Timer started for "${task.title}"`
-                                          );
-                                        } catch (err) {
-                                          toast.error(
-                                            err instanceof Error
-                                              ? err.message
-                                              : "Could not start timer."
-                                          );
-                                        }
-                                      }}
-                                    >
-                                      <Play className="size-3" />
-                                      <span>Start timer</span>
-                                    </Button>
-                                  )
-                                )}
+                                        onClick={async () => {
+                                          try {
+                                            await startTimer({ taskId: task.id });
+                                            toast.success(
+                                              `Timer started for "${task.title}"`
+                                            );
+                                          } catch (err) {
+                                            toast.error(
+                                              err instanceof Error
+                                                ? err.message
+                                                : "Could not start timer."
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        <Play className="size-3" />
+                                        <span>Start timer</span>
+                                      </Button>
+                                    ))}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            );
+                          })}
+                        </div>
+                      )}
+                    />
                   </section>
                 </TabsContent>
 

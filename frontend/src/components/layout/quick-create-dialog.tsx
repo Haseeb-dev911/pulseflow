@@ -37,6 +37,10 @@ export interface QuickCreateDialogProps {
   defaultTab?: QuickCreateTab;
   defaultSpaceId?: string;
   defaultListId?: string;
+  defaultStatusId?: string;
+  defaultPriority?: TaskPriority;
+  defaultStartDate?: string;
+  defaultDueDate?: string;
 }
 
 const ACCENT_COLORS = [
@@ -54,6 +58,10 @@ export function QuickCreateDialog({
   defaultTab = "task",
   defaultSpaceId,
   defaultListId,
+  defaultStatusId,
+  defaultPriority,
+  defaultStartDate,
+  defaultDueDate,
 }: QuickCreateDialogProps) {
   const user = useAuthStore((state) => state.user);
   const { role, can } = usePermissionCheck();
@@ -91,11 +99,19 @@ export function QuickCreateDialog({
   const [taskTitle, setTaskTitle] = React.useState("");
   const [taskDescription, setTaskDescription] = React.useState("");
   const [taskListOverride, setTaskListOverride] = React.useState<string>("");
-  const [taskPriority, setTaskPriority] = React.useState<TaskPriority>("NORMAL");
+  const [taskPriorityOverride, setTaskPriorityOverride] =
+    React.useState<TaskPriority | null>(null);
   const [taskAssigneeId, setTaskAssigneeId] = React.useState<string>("unassigned");
-  const [taskDueDate, setTaskDueDate] = React.useState("");
+  const [taskStartDateOverride, setTaskStartDateOverride] =
+    React.useState<string | null>(null);
+  const [taskDueDateOverride, setTaskDueDateOverride] =
+    React.useState<string | null>(null);
   const [taskEstimateHours, setTaskEstimateHours] = React.useState("");
   const [taskEstimateMinutes, setTaskEstimateMinutes] = React.useState("");
+
+  const taskPriority = taskPriorityOverride ?? defaultPriority ?? "NORMAL";
+  const taskStartDate = taskStartDateOverride ?? defaultStartDate ?? "";
+  const taskDueDate = taskDueDateOverride ?? defaultDueDate ?? "";
 
   // Space state
   const [spaceName, setSpaceName] = React.useState("");
@@ -126,6 +142,9 @@ export function QuickCreateDialog({
       if (!nextOpen) {
         setTabOverride(null);
         setTaskListOverride("");
+        setTaskPriorityOverride(null);
+        setTaskStartDateOverride(null);
+        setTaskDueDateOverride(null);
         setFolderSpaceOverride("");
         setListSpaceOverride("");
         setListFolderId("none");
@@ -168,11 +187,15 @@ export function QuickCreateDialog({
           listId: targetList.id,
           title: taskTitle.trim(),
           description: taskDescription.trim() || undefined,
+          statusId: defaultStatusId || undefined,
           priority: taskPriority,
           assigneeIds:
             taskAssigneeId && taskAssigneeId !== "unassigned"
               ? [taskAssigneeId]
               : [],
+          startDate: taskStartDate
+            ? new Date(`${taskStartDate}T09:00:00.000Z`).toISOString()
+            : undefined,
           dueDate: taskDueDate
             ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
             : undefined,
@@ -184,7 +207,9 @@ export function QuickCreateDialog({
       toast.success(`Created task "${created.title}"`);
       setTaskTitle("");
       setTaskDescription("");
-      setTaskDueDate("");
+      setTaskPriorityOverride(null);
+      setTaskStartDateOverride(null);
+      setTaskDueDateOverride(null);
       setTaskEstimateHours("");
       setTaskEstimateMinutes("");
       handleOpenChange(false);
@@ -369,7 +394,9 @@ export function QuickCreateDialog({
                     <Label>Priority</Label>
                     <Select
                       value={taskPriority}
-                      onValueChange={(v) => setTaskPriority(v as TaskPriority)}
+                      onValueChange={(v) =>
+                        setTaskPriorityOverride(v as TaskPriority)
+                      }
                     >
                       <SelectTrigger>
                         <SelectValue />
@@ -406,12 +433,22 @@ export function QuickCreateDialog({
                   </div>
 
                   <div className="space-y-1.5">
+                    <Label htmlFor="qc-task-start">Start date</Label>
+                    <Input
+                      id="qc-task-start"
+                      type="date"
+                      value={taskStartDate}
+                      onChange={(e) => setTaskStartDateOverride(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
                     <Label htmlFor="qc-task-due">Due date</Label>
                     <Input
                       id="qc-task-due"
                       type="date"
                       value={taskDueDate}
-                      onChange={(e) => setTaskDueDate(e.target.value)}
+                      onChange={(e) => setTaskDueDateOverride(e.target.value)}
                     />
                   </div>
                 </div>

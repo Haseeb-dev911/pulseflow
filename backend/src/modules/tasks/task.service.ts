@@ -13,9 +13,11 @@ import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
 import { customFieldRepository } from "../custom-fields/custom-field.repository.js";
 import { customStatusRepository } from "../custom-statuses/custom-status.repository.js";
+import { goalService } from "../goals/goal.service.js";
 import { listRepository } from "../lists/list.repository.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
 import { createNotification } from "../notifications/notification.service.js";
+import { spaceRepository } from "../spaces/space.repository.js";
 import {
   assertSpaceAccess,
   getVisibleSpaceIds,
@@ -40,10 +42,44 @@ import { taskRepository } from "./task.repository.js";
 import type {
   CreateTaskDto,
   ListTasksQueryDto,
+  ReorderTasksDto,
   UpdateTaskDto,
 } from "./task.validation.js";
 
 export class TaskService {
+  private async emitTaskRealtime(
+    workspaceId: string,
+    spaceId: string,
+    taskContext: { reporterId?: string; assigneeIds?: readonly string[] },
+    event: string,
+    payload: unknown
+  ): Promise<void> {
+    const space = await spaceRepository.findByIdInWorkspace(workspaceId, spaceId);
+    if (!space?.isPrivate) {
+      emitToWorkspace(workspaceId, event, payload);
+      return;
+    }
+
+    const recipients = new Set<string>(
+      space.memberIds.map((id) => id.toString())
+    );
+    if (taskContext.reporterId) recipients.add(taskContext.reporterId);
+    for (const assigneeId of taskContext.assigneeIds ?? []) {
+      recipients.add(assigneeId);
+    }
+
+    const activeMembers = await membershipRepository.findAllActiveInWorkspace(workspaceId);
+    for (const m of activeMembers) {
+      if (m.role === "OWNER" || m.role === "ADMIN") {
+        recipients.add(m.userId.toString());
+      }
+    }
+
+    for (const uid of recipients) {
+      emitToUser(uid, event, payload);
+    }
+  }
+
   async hydrateTasks(
     workspaceId: string,
     tasks: readonly TaskDocument[]
@@ -230,6 +266,11 @@ export class TaskService {
         tag: query.tag,
         isArchived: query.isArchived,
         search: query.search,
+        dueDateFrom: query.dueDateFrom,
+        dueDateTo: query.dueDateTo,
+        startDateFrom: query.startDateFrom,
+        startDateTo: query.startDateTo,
+        unscheduled: query.unscheduled,
       },
       query.sort,
       { skip: pagination.skip, limit: pagination.limit }
@@ -418,10 +459,16 @@ export class TaskService {
       subtasks: [],
       dependencyTaskIds: [],
     });
-    emitToWorkspace(workspaceId, "task:created", {
+    await this.emitTaskRealtime(
       workspaceId,
-      task: taskDto,
-    });
+      taskDto.spaceId,
+      { reporterId: taskDto.reporterId, assigneeIds: taskDto.assigneeIds },
+      "task:created",
+      {
+        workspaceId,
+        task: taskDto,
+      }
+    );
     for (const assigneeId of taskDto.assigneeIds) {
       emitToUser(assigneeId, "task:assigned", {
         workspaceId,
@@ -724,17 +771,259 @@ export class TaskService {
 
     await invalidateWorkspaceCache(workspaceId);
     const [hydrated] = await this.hydrateTasks(workspaceId, [updated]);
-    emitToWorkspace(workspaceId, "task:updated", {
+    await this.emitTaskRealtime(
       workspaceId,
-      task: hydrated,
-    });
+      hydrated.spaceId,
+      { reporterId: hydrated.reporterId, assigneeIds: hydrated.assigneeIds },
+      "task:updated",
+      {
+        workspaceId,
+        task: hydrated,
+      }
+    );
     for (const assigneeId of newlyAssignedIds) {
       emitToUser(assigneeId, "task:assigned", {
         workspaceId,
         task: hydrated,
       });
     }
+    if (statusChanged) {
+      await goalService
+        .recalculateGoalsForTask(workspaceId, taskId, actorId)
+        .catch(() => undefined);
+    }
     return hydrated;
+  }
+
+  async reorderTasks(
+    workspaceId: string,
+    actorId: string,
+    canManageWorkspace: boolean,
+    input: ReorderTasksDto,
+    isOwner = false
+  ): Promise<{ task: TaskDto; orderedTaskIds: string[] }> {
+    const existing = await taskRepository.findByIdInWorkspace(
+      workspaceId,
+      input.taskId
+    );
+    if (!existing) {
+      throw AppError.notFound("Task not found.");
+    }
+
+    const isCreator = existing.reporterId.toString() === actorId;
+    const isAssignee = existing.assigneeIds.some(
+      (id) => id.toString() === actorId
+    );
+    if (!isCreator && !isAssignee && !isOwner) {
+      await assertSpaceAccess(
+        workspaceId,
+        existing.spaceId.toString(),
+        actorId,
+        canManageWorkspace
+      );
+    }
+
+    const uniqueOrderedIds = Array.from(new Set(input.orderedTaskIds));
+    if (!uniqueOrderedIds.includes(input.taskId)) {
+      uniqueOrderedIds.push(input.taskId);
+    }
+
+    const statusChanged =
+      input.targetStatusId !== undefined &&
+      input.targetStatusId !== existing.statusId.toString();
+
+    if (statusChanged) {
+      if (existing.assigneeIds.length > 0 && !isAssignee) {
+        throw AppError.forbidden(
+          "Only users assigned to this task can change its status."
+        );
+      }
+      if (existing.assigneeIds.length === 0 && !isCreator && !isOwner) {
+        throw AppError.forbidden(
+          "Only users assigned to this task can change its status."
+        );
+      }
+    }
+
+    let nextStatusName: string | undefined;
+    if (input.targetStatusId !== undefined) {
+      const status = await this.validateStatusInWorkspace(
+        workspaceId,
+        input.targetStatusId
+      );
+      nextStatusName = status.name;
+    }
+
+    let targetListId: string | undefined;
+    let targetSpaceId: string | undefined;
+    let targetFolderId: string | null | undefined;
+    const listChanged =
+      input.targetListId !== undefined &&
+      input.targetListId !== existing.listId.toString();
+
+    if (listChanged && input.targetListId) {
+      if (!isCreator && !isOwner) {
+        throw AppError.forbidden(
+          "Only the task creator or workspace owner can move this task to another list."
+        );
+      }
+      const targetList = await listRepository.findByIdInWorkspace(
+        workspaceId,
+        input.targetListId
+      );
+      if (!targetList) {
+        throw AppError.badRequest(
+          "Target list does not exist in this workspace.",
+          ErrorCode.CROSS_TENANT_REFERENCE
+        );
+      }
+      const resolvedSpaceId = targetList.spaceId.toString();
+      if (resolvedSpaceId !== existing.spaceId.toString()) {
+        await assertSpaceAccess(
+          workspaceId,
+          resolvedSpaceId,
+          actorId,
+          canManageWorkspace
+        );
+      }
+      targetListId = targetList._id.toString();
+      targetSpaceId = resolvedSpaceId;
+      targetFolderId = targetList.folderId
+        ? targetList.folderId.toString()
+        : null;
+    }
+
+    await withTransaction(async (session) => {
+      const foundTasks = await taskRepository.findByIdsInWorkspace(
+        workspaceId,
+        uniqueOrderedIds,
+        session
+      );
+      if (foundTasks.length !== uniqueOrderedIds.length) {
+        throw AppError.badRequest(
+          "One or more tasks in orderedTaskIds do not belong to this workspace.",
+          ErrorCode.CROSS_TENANT_REFERENCE
+        );
+      }
+
+      const operations = uniqueOrderedIds.map((id, index) => {
+        if (id === input.taskId) {
+          return {
+            taskId: id,
+            order: index,
+            ...(input.targetStatusId !== undefined
+              ? { statusId: input.targetStatusId }
+              : {}),
+            ...(targetListId !== undefined
+              ? {
+                  listId: targetListId,
+                  spaceId: targetSpaceId,
+                  folderId: targetFolderId,
+                }
+              : {}),
+          };
+        }
+        return {
+          taskId: id,
+          order: index,
+        };
+      });
+
+      await taskRepository.reorderBatchInWorkspace(
+        workspaceId,
+        operations,
+        session
+      );
+
+      if (listChanged && targetListId) {
+        await Promise.all([
+          taskRepository.incrementListTaskCount(
+            workspaceId,
+            existing.listId.toString(),
+            -1,
+            session
+          ),
+          taskRepository.incrementListTaskCount(
+            workspaceId,
+            targetListId,
+            1,
+            session
+          ),
+        ]);
+      }
+
+      if (statusChanged && input.targetStatusId) {
+        const recipients = new Set<string>([
+          existing.reporterId.toString(),
+          ...existing.assigneeIds.map((id) => id.toString()),
+        ]);
+        recipients.delete(actorId);
+
+        for (const recipientId of recipients) {
+          await createNotification({
+            workspaceId,
+            recipientId,
+            actorId,
+            type: "TASK_STATUS_CHANGED",
+            title: "Task status updated",
+            message: `${existing.key} ("${existing.title}") moved to ${nextStatusName ?? "new status"}`,
+            entityType: "TASK",
+            entityId: existing._id.toString(),
+            metadata: { statusId: input.targetStatusId },
+            session,
+          });
+        }
+      }
+
+      await recordActivity({
+        workspaceId,
+        actorId,
+        action: "TASK_REORDERED",
+        entityType: "TASK",
+        entityId: existing._id.toString(),
+        summary: statusChanged
+          ? `Moved task ${existing.key} to ${nextStatusName ?? "new column"}`
+          : `Reordered task ${existing.key}`,
+        metadata: {
+          statusId: input.targetStatusId ?? existing.statusId.toString(),
+          orderedCount: uniqueOrderedIds.length,
+        },
+        session,
+      });
+    });
+
+    await invalidateWorkspaceCache(workspaceId);
+    const updatedDoc = await taskRepository.findByIdInWorkspace(
+      workspaceId,
+      input.taskId
+    );
+    if (!updatedDoc) {
+      throw AppError.notFound("Task not found after reorder.");
+    }
+    const [hydrated] = await this.hydrateTasks(workspaceId, [updatedDoc]);
+
+    await this.emitTaskRealtime(
+      workspaceId,
+      hydrated.spaceId,
+      { reporterId: hydrated.reporterId, assigneeIds: hydrated.assigneeIds },
+      "task:reordered",
+      {
+        workspaceId,
+        task: hydrated,
+        orderedTaskIds: uniqueOrderedIds,
+      }
+    );
+
+    if (statusChanged) {
+      await goalService
+        .recalculateGoalsForTask(workspaceId, input.taskId, actorId)
+        .catch(() => undefined);
+    }
+
+    return {
+      task: hydrated,
+      orderedTaskIds: uniqueOrderedIds,
+    };
   }
 
   async deleteTask(
@@ -833,10 +1122,22 @@ export class TaskService {
     }
 
     await invalidateWorkspaceCache(workspaceId);
-    emitToWorkspace(workspaceId, "task:deleted", {
+    await this.emitTaskRealtime(
       workspaceId,
-      taskId,
-    });
+      existing.spaceId.toString(),
+      {
+        reporterId: existing.reporterId.toString(),
+        assigneeIds: existing.assigneeIds.map((id) => id.toString()),
+      },
+      "task:deleted",
+      {
+        workspaceId,
+        taskId,
+      }
+    );
+    await goalService
+      .recalculateGoalsForTask(workspaceId, taskId, actorId)
+      .catch(() => undefined);
   }
 
   async addDependency(
@@ -920,6 +1221,18 @@ export class TaskService {
       metadata: { dependsOnTaskId },
     });
 
+    const refreshedTask = await taskRepository.findByIdInWorkspace(workspaceId, taskId);
+    if (refreshedTask) {
+      const [hydrated] = await this.hydrateTasks(workspaceId, [refreshedTask]);
+      await this.emitTaskRealtime(
+        workspaceId,
+        hydrated.spaceId,
+        { reporterId: hydrated.reporterId, assigneeIds: hydrated.assigneeIds },
+        "task:updated",
+        { workspaceId, task: hydrated }
+      );
+    }
+
     return toTaskDependencyDto(created);
   }
 
@@ -961,6 +1274,18 @@ export class TaskService {
       summary: `Removed dependency from task ${task.key}`,
       metadata: { dependsOnTaskId },
     });
+
+    const refreshedTask = await taskRepository.findByIdInWorkspace(workspaceId, taskId);
+    if (refreshedTask) {
+      const [hydrated] = await this.hydrateTasks(workspaceId, [refreshedTask]);
+      await this.emitTaskRealtime(
+        workspaceId,
+        hydrated.spaceId,
+        { reporterId: hydrated.reporterId, assigneeIds: hydrated.assigneeIds },
+        "task:updated",
+        { workspaceId, task: hydrated }
+      );
+    }
   }
 }
 

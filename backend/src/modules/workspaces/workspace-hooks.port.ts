@@ -18,7 +18,8 @@ export type ActivityEntityType =
   | "DASHBOARD"
   | "DOC"
   | "GOAL"
-  | "FORM";
+  | "FORM"
+  | "WHITEBOARD";
 
 export type NotificationType =
   | "TASK_ASSIGNED"

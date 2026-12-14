@@ -241,6 +241,7 @@ taskSchema.index({
 });
 taskSchema.index({ workspaceId: 1, spaceId: 1, isArchived: 1 });
 taskSchema.index({ workspaceId: 1, assigneeIds: 1, dueDate: 1 });
+taskSchema.index({ workspaceId: 1, isArchived: 1, dueDate: 1, startDate: 1 });
 taskSchema.index({ workspaceId: 1, title: "text", key: "text", tags: "text" });
 
 export const TaskModel: Model<TaskDocument> =

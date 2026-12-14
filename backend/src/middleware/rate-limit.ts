@@ -78,3 +78,9 @@ export const uploadRateLimiter = createRateLimiter({
   max: () => env.RATE_LIMIT_UPLOAD_MAX,
   message: "Too many file upload requests. Please try again later.",
 });
+
+export const publicFormRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: () => Math.max(20, env.RATE_LIMIT_AUTH_MAX * 2),
+  message: "Too many form requests from this IP. Please try again later.",
+});

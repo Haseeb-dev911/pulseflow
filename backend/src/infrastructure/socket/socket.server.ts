@@ -6,7 +6,10 @@ import { getAllowedOrigins } from "../../config/cors.js";
 import { env, isTest } from "../../config/env.js";
 import { ChatRoomModel } from "../../modules/chat/chat-room.model.js";
 import { chatService } from "../../modules/chat/chat.service.js";
+import { documentService } from "../../modules/documents/document.service.js";
 import { membershipRepository } from "../../modules/memberships/membership.repository.js";
+import { whiteboardService } from "../../modules/whiteboards/whiteboard.service.js";
+import { hasPermission } from "../../shared/constants/rbac.js";
 import { getTenantResolvers } from "../../shared/context/tenant-resolver.js";
 import { logger } from "../logging/logger.js";
 
@@ -63,6 +66,14 @@ export function workspaceRoom(workspaceId: string): string {
 
 export function chatRoomChannel(roomId: string): string {
   return `chat:${roomId}`;
+}
+
+export function docRoomChannel(docId: string): string {
+  return `doc:${docId}`;
+}
+
+export function whiteboardRoomChannel(boardId: string): string {
+  return `whiteboard:${boardId}`;
 }
 
 export function getSocketServer(): SocketIOServer | null {
@@ -270,6 +281,192 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
               "Oops, sorry! Could not send your message. Please try again.",
           });
         }
+      }
+    );
+
+    // ---- Docs real-time collaboration ----
+    socket.on(
+      "doc:join",
+      async (
+        payload: { workspaceId?: unknown; docId?: unknown },
+        ack?: (res: { success: boolean; message?: string }) => void
+      ) => {
+        if (
+          typeof payload?.workspaceId !== "string" ||
+          typeof payload?.docId !== "string" ||
+          !payload.workspaceId.trim() ||
+          !payload.docId.trim()
+        ) {
+          ack?.({ success: false, message: "Invalid document room payload." });
+          return;
+        }
+        try {
+          const membership = await membershipRepository.findActiveMembership(
+            payload.workspaceId,
+            userId
+          );
+          if (!membership || !hasPermission(membership.role, "doc:view")) {
+            ack?.({ success: false, message: "Permission denied." });
+            return;
+          }
+          const canManageWorkspace = hasPermission(
+            membership.role,
+            "workspace:manage"
+          );
+          await documentService.assertCanAccessDocById(
+            payload.workspaceId,
+            userId,
+            canManageWorkspace,
+            payload.docId
+          );
+          await socket.join(docRoomChannel(payload.docId));
+          socket.to(docRoomChannel(payload.docId)).emit("doc:presence", {
+            docId: payload.docId,
+            userId,
+            userName: (socket.data.userName as string) || "Collaborator",
+            status: "joined",
+          });
+          ack?.({ success: true });
+        } catch {
+          ack?.({ success: false, message: "Unable to join document room." });
+        }
+      }
+    );
+
+    socket.on("doc:leave", async (docId: unknown) => {
+      if (typeof docId !== "string" || !docId.trim()) return;
+      await socket.leave(docRoomChannel(docId));
+      socket.to(docRoomChannel(docId)).emit("doc:presence", {
+        docId,
+        userId,
+        userName: (socket.data.userName as string) || "Collaborator",
+        status: "left",
+      });
+    });
+
+    socket.on(
+      "doc:sync",
+      async (payload: {
+        workspaceId?: unknown;
+        docId?: unknown;
+        content?: unknown;
+        title?: unknown;
+      }) => {
+        if (
+          typeof payload?.workspaceId !== "string" ||
+          typeof payload?.docId !== "string" ||
+          !socket.rooms.has(docRoomChannel(payload.docId))
+        ) {
+          return;
+        }
+        try {
+          const membership = await membershipRepository.findActiveMembership(
+            payload.workspaceId,
+            userId
+          );
+          if (!membership || !hasPermission(membership.role, "doc:edit")) {
+            return;
+          }
+          socket.to(docRoomChannel(payload.docId)).emit("doc:synced", {
+            docId: payload.docId,
+            userId,
+            userName: (socket.data.userName as string) || "Collaborator",
+            ...(typeof payload.content === "string"
+              ? { content: payload.content }
+              : {}),
+            ...(typeof payload.title === "string"
+              ? { title: payload.title }
+              : {}),
+            sentAt: new Date().toISOString(),
+          });
+        } catch {
+          // ignore sync telemetry errors
+        }
+      }
+    );
+
+    // ---- Whiteboards real-time collaboration ----
+    socket.on(
+      "whiteboard:join",
+      async (
+        payload: { workspaceId?: unknown; boardId?: unknown },
+        ack?: (res: { success: boolean; message?: string }) => void
+      ) => {
+        if (
+          typeof payload?.workspaceId !== "string" ||
+          typeof payload?.boardId !== "string" ||
+          !payload.workspaceId.trim() ||
+          !payload.boardId.trim()
+        ) {
+          ack?.({ success: false, message: "Invalid whiteboard payload." });
+          return;
+        }
+        try {
+          const membership = await membershipRepository.findActiveMembership(
+            payload.workspaceId,
+            userId
+          );
+          if (!membership || !hasPermission(membership.role, "doc:view")) {
+            ack?.({ success: false, message: "Permission denied." });
+            return;
+          }
+          const canManageWorkspace = hasPermission(
+            membership.role,
+            "workspace:manage"
+          );
+          await whiteboardService.assertCanAccessBoardById(
+            payload.workspaceId,
+            userId,
+            canManageWorkspace,
+            payload.boardId
+          );
+          await socket.join(whiteboardRoomChannel(payload.boardId));
+          socket
+            .to(whiteboardRoomChannel(payload.boardId))
+            .emit("whiteboard:presence", {
+              boardId: payload.boardId,
+              userId,
+              userName: (socket.data.userName as string) || "Collaborator",
+              status: "joined",
+            });
+          ack?.({ success: true });
+        } catch {
+          ack?.({ success: false, message: "Unable to join whiteboard room." });
+        }
+      }
+    );
+
+    socket.on("whiteboard:leave", async (boardId: unknown) => {
+      if (typeof boardId !== "string" || !boardId.trim()) return;
+      await socket.leave(whiteboardRoomChannel(boardId));
+      socket.to(whiteboardRoomChannel(boardId)).emit("whiteboard:presence", {
+        boardId,
+        userId,
+        userName: (socket.data.userName as string) || "Collaborator",
+        status: "left",
+      });
+    });
+
+    socket.on(
+      "whiteboard:cursor",
+      (payload: { boardId?: unknown; x?: unknown; y?: unknown }) => {
+        if (
+          typeof payload?.boardId !== "string" ||
+          typeof payload?.x !== "number" ||
+          typeof payload?.y !== "number" ||
+          !socket.rooms.has(whiteboardRoomChannel(payload.boardId))
+        ) {
+          return;
+        }
+        socket
+          .to(whiteboardRoomChannel(payload.boardId))
+          .emit("whiteboard:cursor", {
+            boardId: payload.boardId,
+            userId,
+            userName: (socket.data.userName as string) || "Collaborator",
+            x: payload.x,
+            y: payload.y,
+          });
       }
     );
   });
