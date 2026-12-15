@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type {
   CustomField,
+  CustomPermissionOverrides,
   CustomStatus,
   Dashboard,
   Document,
@@ -22,6 +23,7 @@ import type {
 } from "@/types";
 import type {
   CommentWithAuthor,
+  MemberTag,
   PendingUserInvitation,
   WorkspaceInvitation,
 } from "@/types/workspace";
@@ -30,6 +32,7 @@ import type { ChatMessage, ChatRoom } from "../services/chat-service";
 import * as dashboardService from "../services/dashboard-service";
 import type { DashboardAnalytics } from "../services/dashboard-service";
 import * as invitationService from "../services/invitation-service";
+import * as memberTagService from "../services/member-tag-service";
 import * as teamService from "../services/team-service";
 import * as timeTrackingService from "../services/time-tracking-service";
 import type { TeamWorkloadResponse } from "../services/time-tracking-service";
@@ -84,6 +87,7 @@ export interface WorkspaceStoreState {
   statuses: CustomStatus[];
   customFields: CustomField[];
   members: WorkspaceMember[];
+  memberTags: MemberTag[];
   teams: Team[];
   notifications: Notification[];
   docs: Document[];
@@ -198,6 +202,8 @@ export interface WorkspaceStoreState {
       email: string;
       role: Exclude<Role, "OWNER">;
       teamIds?: string[];
+      customTagId?: string | null;
+      customPermissions?: CustomPermissionOverrides;
     },
     workspaceId?: string
   ) => Promise<WorkspaceInvitation>;
@@ -214,7 +220,28 @@ export interface WorkspaceStoreState {
     role: Role,
     workspaceId?: string
   ) => Promise<WorkspaceMember>;
+  updateMemberAccess: (
+    memberId: string,
+    updates: {
+      role?: Role;
+      customTagId?: string | null;
+      customPermissions?: CustomPermissionOverrides;
+      inviteStatus?: "ACTIVE" | "DEACTIVATED";
+    },
+    workspaceId?: string
+  ) => Promise<WorkspaceMember>;
   removeMember: (memberId: string, workspaceId?: string) => Promise<void>;
+
+  createMemberTag: (
+    input: { name: string; color?: string; description?: string },
+    workspaceId?: string
+  ) => Promise<MemberTag>;
+  updateMemberTag: (
+    tagId: string,
+    updates: { name?: string; color?: string; description?: string },
+    workspaceId?: string
+  ) => Promise<MemberTag>;
+  deleteMemberTag: (tagId: string, workspaceId?: string) => Promise<void>;
 
   createTeam: (input: CreateTeamInput, workspaceId?: string) => Promise<Team>;
   updateTeam: (
@@ -313,6 +340,9 @@ export interface WorkspaceStoreState {
   removeGoalFromSocket: (goalId: string) => void;
   upsertFormFromSocket: (form: Form) => void;
   removeFormFromSocket: (formId: string) => void;
+  upsertMemberFromSocket: (member: WorkspaceMember) => void;
+  upsertMemberTagFromSocket: (tag: MemberTag) => void;
+  removeMemberTagFromSocket: (tagId: string) => void;
 
   setActiveSpace: (spaceId: string | null) => void;
   setActiveList: (listId: string | null) => void;
@@ -333,6 +363,7 @@ const INITIAL_SNAPSHOT_STATE = {
   statuses: [] as CustomStatus[],
   customFields: [] as CustomField[],
   members: [] as WorkspaceMember[],
+  memberTags: [] as MemberTag[],
   teams: [] as Team[],
   notifications: [] as Notification[],
   docs: [] as Document[],
@@ -407,6 +438,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         statuses: snapshot.statuses,
         customFields: snapshot.customFields,
         members: snapshot.members,
+        memberTags: snapshot.memberTags ?? [],
         teams: snapshot.teams,
         notifications: snapshot.notifications,
         docs: snapshot.docs,
@@ -458,6 +490,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         statuses: snapshot.statuses,
         customFields: snapshot.customFields,
         members: snapshot.members,
+        memberTags: snapshot.memberTags ?? [],
         teams: snapshot.teams,
         notifications: snapshot.notifications,
         docs: snapshot.docs,
@@ -507,6 +540,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         statuses: snapshot.statuses,
         customFields: snapshot.customFields,
         members: snapshot.members,
+        memberTags: snapshot.memberTags ?? [],
         teams: snapshot.teams,
         notifications: snapshot.notifications,
         docs: snapshot.docs,
@@ -1167,16 +1201,67 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
   },
 
   updateMemberRole: async (memberId, role, workspaceId) => {
+    return get().updateMemberAccess(memberId, { role }, workspaceId);
+  },
+
+  updateMemberAccess: async (memberId, updates, workspaceId) => {
     const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
-    const updated = await workspaceService.updateMember(wsId, memberId, {
-      role,
-    });
+    const updated = await workspaceService.updateMember(wsId, memberId, updates);
     set((state) => ({
       members: state.members.map((m) =>
         m.id === memberId || m.userId === memberId ? updated : m
       ),
     }));
     return updated;
+  },
+
+  createMemberTag: async (input, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const created = await memberTagService.createMemberTag(wsId, input);
+    set((state) => {
+      const exists = state.memberTags.some((t) => t.id === created.id);
+      return {
+        memberTags: exists
+          ? state.memberTags.map((t) => (t.id === created.id ? created : t))
+          : [...state.memberTags, created].sort((a, b) =>
+              a.name.localeCompare(b.name)
+            ),
+      };
+    });
+    return created;
+  },
+
+  updateMemberTag: async (tagId, updates, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const updated = await memberTagService.updateMemberTag(wsId, tagId, updates);
+    set((state) => ({
+      memberTags: state.memberTags
+        .map((t) => (t.id === tagId ? updated : t))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      members: state.members.map((m) =>
+        m.customTagId === tagId ? { ...m, customTag: updated } : m
+      ),
+      workspaceInvitations: state.workspaceInvitations.map((inv) =>
+        inv.customTagId === tagId ? { ...inv, customTag: updated } : inv
+      ),
+    }));
+    return updated;
+  },
+
+  deleteMemberTag: async (tagId, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    await memberTagService.deleteMemberTag(wsId, tagId);
+    set((state) => ({
+      memberTags: state.memberTags.filter((t) => t.id !== tagId),
+      members: state.members.map((m) =>
+        m.customTagId === tagId ? { ...m, customTagId: null, customTag: null } : m
+      ),
+      workspaceInvitations: state.workspaceInvitations.map((inv) =>
+        inv.customTagId === tagId
+          ? { ...inv, customTagId: null, customTag: null }
+          : inv
+      ),
+    }));
   },
 
   removeMember: async (memberId, workspaceId) => {
@@ -1704,6 +1789,49 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
   removeFormFromSocket: (formId) =>
     set((state) => ({
       forms: state.forms.filter((f) => f.id !== formId),
+    })),
+
+  upsertMemberFromSocket: (member) =>
+    set((state) => {
+      if (state.activeWorkspaceId && member.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      const exists = state.members.some(
+        (m) => m.id === member.id || m.userId === member.userId
+      );
+      return {
+        members: exists
+          ? state.members.map((m) =>
+              m.id === member.id || m.userId === member.userId ? member : m
+            )
+          : [...state.members, member],
+      };
+    }),
+
+  upsertMemberTagFromSocket: (tag) =>
+    set((state) => {
+      if (state.activeWorkspaceId && tag.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
+      const exists = state.memberTags.some((t) => t.id === tag.id);
+      return {
+        memberTags: exists
+          ? state.memberTags.map((t) => (t.id === tag.id ? tag : t))
+          : [...state.memberTags, tag].sort((a, b) =>
+              a.name.localeCompare(b.name)
+            ),
+        members: state.members.map((m) =>
+          m.customTagId === tag.id ? { ...m, customTag: tag } : m
+        ),
+      };
+    }),
+
+  removeMemberTagFromSocket: (tagId) =>
+    set((state) => ({
+      memberTags: state.memberTags.filter((t) => t.id !== tagId),
+      members: state.members.map((m) =>
+        m.customTagId === tagId ? { ...m, customTagId: null, customTag: null } : m
+      ),
     })),
 
   setActiveSpace: (spaceId) => set({ activeSpaceId: spaceId }),

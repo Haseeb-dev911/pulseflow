@@ -43,7 +43,8 @@ export async function createInvitationController(
     const invitation = await invitationService.createInvitation(
       req.workspace!.id,
       req.user!.id,
-      body
+      body,
+      req.membership!
     );
     sendCreated(res, { invitation }, "Workspace invitation sent successfully.");
   } catch (err) {

@@ -5,6 +5,7 @@ import {
   emitToWorkspace,
 } from "../../infrastructure/socket/socket.server.js";
 import { getStorageProvider } from "../../infrastructure/storage/index.js";
+import { hasPermission } from "../../shared/constants/rbac.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import type { PaginationMeta } from "../../shared/types/api-response.js";
 import { buildPaginationMeta, parsePagination } from "../../shared/utils/pagination.js";
@@ -13,6 +14,12 @@ import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
 import { customFieldRepository } from "../custom-fields/custom-field.repository.js";
 import { customStatusRepository } from "../custom-statuses/custom-status.repository.js";
+import type { StatusCategory } from "../custom-statuses/custom-status.model.js";
+import {
+  type AutomationExecutionContext,
+  type TaskSnapshotPayload,
+} from "../automations/events/automation-events.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { goalService } from "../goals/goal.service.js";
 import { listRepository } from "../lists/list.repository.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
@@ -47,6 +54,33 @@ import type {
 } from "./task.validation.js";
 
 export class TaskService {
+  private toAutomationTaskSnapshot(
+    task: TaskDto,
+    statusMeta?: { category?: StatusCategory; name?: string }
+  ): TaskSnapshotPayload {
+    return {
+      id: task.id,
+      key: task.key,
+      workspaceId: task.workspaceId,
+      spaceId: task.spaceId,
+      folderId: task.folderId ?? null,
+      listId: task.listId,
+      title: task.title,
+      description: task.description,
+      statusId: task.statusId,
+      statusCategory: statusMeta?.category,
+      statusName: statusMeta?.name,
+      priority: task.priority,
+      assigneeIds: task.assigneeIds,
+      watcherIds: task.watcherIds ?? [],
+      reporterId: task.reporterId,
+      tags: task.tags,
+      dueDate: task.dueDate ?? null,
+      startDate: task.startDate ?? null,
+      estimatedMinutes: task.estimatedMinutes ?? null,
+    };
+  }
+
   private async emitTaskRealtime(
     workspaceId: string,
     spaceId: string,
@@ -70,7 +104,7 @@ export class TaskService {
 
     const activeMembers = await membershipRepository.findAllActiveInWorkspace(workspaceId);
     for (const m of activeMembers) {
-      if (m.role === "OWNER" || m.role === "ADMIN") {
+      if (hasPermission(m, "workspace:manage")) {
         recipients.add(m.userId.toString());
       }
     }
@@ -316,7 +350,8 @@ export class TaskService {
     actorId: string,
     canManageWorkspace: boolean,
     canAssignTask: boolean,
-    input: CreateTaskDto
+    input: CreateTaskDto,
+    options?: { automationContext?: AutomationExecutionContext }
   ): Promise<TaskDto> {
     const list = await listRepository.findByIdInWorkspace(
       workspaceId,
@@ -346,22 +381,35 @@ export class TaskService {
       );
     }
 
-    await assertSpaceAccess(
-      workspaceId,
-      derivedSpaceId,
-      actorId,
-      canManageWorkspace
-    );
+    if (!options?.automationContext) {
+      await assertSpaceAccess(
+        workspaceId,
+        derivedSpaceId,
+        actorId,
+        canManageWorkspace
+      );
+    }
 
     const assigneeIds = Array.from(new Set(input.assigneeIds ?? []));
-    if (assigneeIds.length > 0 && !canAssignTask) {
+    if (assigneeIds.length > 0 && !canAssignTask && !options?.automationContext) {
       throw AppError.forbidden("You do not have permission to assign tasks.");
     }
     await this.validateActiveWorkspaceUsers(workspaceId, assigneeIds);
 
-    const statusId = input.statusId
-      ? (await this.validateStatusInWorkspace(workspaceId, input.statusId))._id.toString()
+    const watcherIds = Array.from(new Set(input.watcherIds ?? []));
+    await this.validateActiveWorkspaceUsers(workspaceId, watcherIds);
+
+    const statusDoc = input.statusId
+      ? await this.validateStatusInWorkspace(workspaceId, input.statusId)
+      : null;
+    const statusId = statusDoc
+      ? statusDoc._id.toString()
       : await this.resolveDefaultStatusId(workspaceId, list.statusIds);
+    const resolvedStatusMeta = statusDoc
+      ? { category: statusDoc.category, name: statusDoc.name }
+      : await customStatusRepository
+          .findByIdInWorkspace(workspaceId, statusId)
+          .then((s) => (s ? { category: s.category, name: s.name } : undefined));
 
     const customFieldValues = await this.validateCustomFieldValues(
       workspaceId,
@@ -403,6 +451,7 @@ export class TaskService {
           statusId,
           priority: input.priority ?? "NORMAL",
           assigneeIds,
+          watcherIds,
           reporterId: actorId,
           tags,
           dueDate: input.dueDate,
@@ -475,6 +524,19 @@ export class TaskService {
         task: taskDto,
       });
     }
+
+    domainEventBus.publish({
+      type: "task.created",
+      eventId: `task.created:${taskDto.id}:${Date.now()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      context: options?.automationContext,
+      payload: {
+        task: this.toAutomationTaskSnapshot(taskDto, resolvedStatusMeta),
+      },
+    });
+
     return taskDto;
   }
 
@@ -485,8 +547,10 @@ export class TaskService {
     canAssignTask: boolean,
     taskId: string,
     input: UpdateTaskDto,
-    isOwner = false
+    isOwner = false,
+    options?: { automationContext?: AutomationExecutionContext }
   ): Promise<TaskDto> {
+    const isAutomation = Boolean(options?.automationContext);
     const existing = await taskRepository.findByIdInWorkspace(
       workspaceId,
       taskId
@@ -499,7 +563,7 @@ export class TaskService {
     const isAssignee = existing.assigneeIds.some(
       (id) => id.toString() === actorId
     );
-    if (!isCreator && !isAssignee && !isOwner) {
+    if (!isAutomation && !isCreator && !isAssignee && !isOwner) {
       await assertSpaceAccess(
         workspaceId,
         existing.spaceId.toString(),
@@ -519,7 +583,7 @@ export class TaskService {
         nextAssigneeIds.length !== previousAssigneeIds.length ||
         nextAssigneeIds.some((id, idx) => previousAssigneeIds[idx] !== id);
 
-      if (hasAssigneeChange) {
+      if (hasAssigneeChange && !isAutomation) {
         if (!canAssignTask || !isOwner) {
           throw AppError.forbidden(
             "Only the workspace owner can reassign or change task assignees."
@@ -531,6 +595,12 @@ export class TaskService {
       newlyAssignedIds = nextAssigneeIds.filter(
         (id) => !previousAssigneeSet.has(id)
       );
+    }
+
+    let nextWatcherIds: string[] | undefined;
+    if (input.watcherIds !== undefined) {
+      nextWatcherIds = Array.from(new Set(input.watcherIds));
+      await this.validateActiveWorkspaceUsers(workspaceId, nextWatcherIds);
     }
 
     const hasEditFieldUpdates =
@@ -549,17 +619,23 @@ export class TaskService {
       input.order !== undefined ||
       input.isArchived !== undefined;
 
-    if (hasEditFieldUpdates && !isCreator && !isOwner) {
+    if (!isAutomation && hasEditFieldUpdates && !isCreator && !isOwner) {
       throw AppError.forbidden(
         "Only the task creator or workspace owner can edit this task."
       );
     }
 
+    const prevStatusDoc = await customStatusRepository.findByIdInWorkspace(
+      workspaceId,
+      existing.statusId.toString()
+    );
+
     let statusName: string | undefined;
+    let nextStatusCategory: StatusCategory | undefined = prevStatusDoc?.category;
     const statusChanged =
       input.statusId !== undefined &&
       input.statusId !== existing.statusId.toString();
-    if (statusChanged) {
+    if (statusChanged && !isAutomation) {
       if (existing.assigneeIds.length > 0 && !isAssignee) {
         throw AppError.forbidden(
           "Only users assigned to this task can change its status."
@@ -577,6 +653,7 @@ export class TaskService {
         input.statusId
       );
       statusName = status.name;
+      nextStatusCategory = status.category;
     }
 
     let validatedCustomFieldValues: ITaskCustomFieldValue[] | undefined;
@@ -662,6 +739,7 @@ export class TaskService {
       if (input.statusId !== undefined) setFields.statusId = input.statusId;
       if (input.priority !== undefined) setFields.priority = input.priority;
       if (nextAssigneeIds !== undefined) setFields.assigneeIds = nextAssigneeIds;
+      if (nextWatcherIds !== undefined) setFields.watcherIds = nextWatcherIds;
       if (input.tags !== undefined) {
         setFields.tags = Array.from(
           new Set(input.tags.map((t) => t.trim()).filter(Boolean))
@@ -792,6 +870,180 @@ export class TaskService {
         .recalculateGoalsForTask(workspaceId, taskId, actorId)
         .catch(() => undefined);
     }
+
+    const updatedSnapshot = this.toAutomationTaskSnapshot(hydrated, {
+      category: nextStatusCategory,
+      name: statusName ?? prevStatusDoc?.name,
+    });
+    const eventBaseId = `${hydrated.id}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
+
+    domainEventBus.publish({
+      type: "task.updated",
+      eventId: `task.updated:${eventBaseId}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      context: options?.automationContext,
+      payload: {
+        task: updatedSnapshot,
+        previous: {
+          priority: existing.priority,
+          statusId: existing.statusId.toString(),
+          statusCategory: prevStatusDoc?.category,
+          statusName: prevStatusDoc?.name,
+          dueDate: existing.dueDate ? existing.dueDate.toISOString() : null,
+          assigneeIds: previousAssigneeIds,
+        },
+        changedFields: Object.keys(input),
+      },
+    });
+
+    const becameCompleted =
+      statusChanged &&
+      (nextStatusCategory === "DONE" || nextStatusCategory === "CLOSED") &&
+      prevStatusDoc?.category !== "DONE" &&
+      prevStatusDoc?.category !== "CLOSED";
+
+    if (becameCompleted) {
+      domainEventBus.publish({
+        type: "task.completed",
+        eventId: `task.completed:${eventBaseId}`,
+        workspaceId,
+        actorId,
+        occurredAt: new Date().toISOString(),
+        context: options?.automationContext,
+        payload: {
+          task: updatedSnapshot,
+          previousStatusId: existing.statusId.toString(),
+        },
+      });
+    }
+
+    return hydrated;
+  }
+
+  /**
+   * Atomically adds/removes task tags using MongoDB array operators so
+   * concurrent workflow automations cannot overwrite each other's tag mutations.
+   */
+  async mutateTaskTags(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    mutation: { add?: string[]; remove?: string[] },
+    options?: { automationContext?: AutomationExecutionContext }
+  ): Promise<TaskDto | null> {
+    const existing = await taskRepository.findByIdInWorkspace(workspaceId, taskId);
+    if (!existing) return null;
+
+    const cleanAdd = Array.from(
+      new Set((mutation.add ?? []).map((t) => t.trim()).filter(Boolean))
+    );
+    const removeSet = new Set(
+      (mutation.remove ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean)
+    );
+    const removeExact = existing.tags.filter((t) =>
+      removeSet.has(t.toLowerCase())
+    );
+    const existingLower = new Set(existing.tags.map((t) => t.toLowerCase()));
+    const addFiltered = cleanAdd.filter(
+      (t) => !existingLower.has(t.toLowerCase())
+    );
+
+    if (removeExact.length === 0 && addFiltered.length === 0) {
+      return null;
+    }
+
+    const updated = await withTransaction(async (session) => {
+      let latest = existing;
+
+      if (removeExact.length > 0) {
+        const pulled = await taskRepository.updateByIdInWorkspace(
+          workspaceId,
+          taskId,
+          { $pull: { tags: { $in: removeExact } } },
+          session
+        );
+        if (pulled) latest = pulled;
+      }
+
+      if (addFiltered.length > 0) {
+        const remainingSlots = Math.max(
+          0,
+          25 - Math.max(0, existing.tags.length - removeExact.length)
+        );
+        const toPush = addFiltered.slice(0, remainingSlots);
+        if (toPush.length > 0) {
+          const pushed = await taskRepository.updateByIdInWorkspace(
+            workspaceId,
+            taskId,
+            { $addToSet: { tags: { $each: toPush } } },
+            session
+          );
+          if (pushed) latest = pushed;
+        }
+      }
+
+      await recordActivity({
+        workspaceId,
+        actorId,
+        action: "TASK_UPDATED",
+        entityType: "TASK",
+        entityId: latest._id.toString(),
+        summary: `Updated tags on task ${latest.key}: "${latest.title}"`,
+        metadata: {
+          updatedFields: ["tags"],
+        },
+        session,
+      });
+
+      return latest;
+    });
+
+    await invalidateWorkspaceCache(workspaceId);
+    const [hydrated] = await this.hydrateTasks(workspaceId, [updated]);
+    await this.emitTaskRealtime(
+      workspaceId,
+      hydrated.spaceId,
+      { reporterId: hydrated.reporterId, assigneeIds: hydrated.assigneeIds },
+      "task:updated",
+      {
+        workspaceId,
+        task: hydrated,
+      }
+    );
+
+    const statusDoc = await customStatusRepository.findByIdInWorkspace(
+      workspaceId,
+      hydrated.statusId
+    );
+    const updatedSnapshot = this.toAutomationTaskSnapshot(hydrated, {
+      category: statusDoc?.category,
+      name: statusDoc?.name,
+    });
+    const eventBaseId = `${hydrated.id}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
+
+    domainEventBus.publish({
+      type: "task.updated",
+      eventId: `task.updated:${eventBaseId}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      context: options?.automationContext,
+      payload: {
+        task: updatedSnapshot,
+        previous: {
+          priority: existing.priority,
+          statusId: existing.statusId.toString(),
+          statusCategory: statusDoc?.category,
+          statusName: statusDoc?.name,
+          dueDate: existing.dueDate ? existing.dueDate.toISOString() : null,
+          assigneeIds: existing.assigneeIds.map((id) => id.toString()),
+        },
+        changedFields: ["tags"],
+      },
+    });
+
     return hydrated;
   }
 
@@ -846,12 +1098,20 @@ export class TaskService {
     }
 
     let nextStatusName: string | undefined;
+    let nextStatusCategory: StatusCategory | undefined;
+    const prevStatusDoc = statusChanged
+      ? await customStatusRepository.findByIdInWorkspace(
+          workspaceId,
+          existing.statusId.toString()
+        )
+      : null;
     if (input.targetStatusId !== undefined) {
       const status = await this.validateStatusInWorkspace(
         workspaceId,
         input.targetStatusId
       );
       nextStatusName = status.name;
+      nextStatusCategory = status.category;
     }
 
     let targetListId: string | undefined;
@@ -1018,6 +1278,47 @@ export class TaskService {
       await goalService
         .recalculateGoalsForTask(workspaceId, input.taskId, actorId)
         .catch(() => undefined);
+
+      const snapshot = this.toAutomationTaskSnapshot(hydrated, {
+        category: nextStatusCategory,
+        name: nextStatusName,
+      });
+      const eventBaseId = `${hydrated.id}:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
+
+      domainEventBus.publish({
+        type: "task.updated",
+        eventId: `task.updated:${eventBaseId}`,
+        workspaceId,
+        actorId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          task: snapshot,
+          previous: {
+            statusId: existing.statusId.toString(),
+            statusCategory: prevStatusDoc?.category,
+            statusName: prevStatusDoc?.name,
+          },
+          changedFields: ["statusId", "statusCategory"],
+        },
+      });
+
+      if (
+        (nextStatusCategory === "DONE" || nextStatusCategory === "CLOSED") &&
+        prevStatusDoc?.category !== "DONE" &&
+        prevStatusDoc?.category !== "CLOSED"
+      ) {
+        domainEventBus.publish({
+          type: "task.completed",
+          eventId: `task.completed:${eventBaseId}`,
+          workspaceId,
+          actorId,
+          occurredAt: new Date().toISOString(),
+          payload: {
+            task: snapshot,
+            previousStatusId: existing.statusId.toString(),
+          },
+        });
+      }
     }
 
     return {
@@ -1138,6 +1439,20 @@ export class TaskService {
     await goalService
       .recalculateGoalsForTask(workspaceId, taskId, actorId)
       .catch(() => undefined);
+
+    domainEventBus.publish({
+      type: "task.deleted",
+      eventId: `task.deleted:${taskId}:${Date.now()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        taskId,
+        taskKey: existing.key,
+        spaceId: existing.spaceId.toString(),
+        listId: existing.listId.toString(),
+      },
+    });
   }
 
   async addDependency(
@@ -1273,6 +1588,23 @@ export class TaskService {
       entityId: taskId,
       summary: `Removed dependency from task ${task.key}`,
       metadata: { dependsOnTaskId },
+    });
+
+    const blockerTask = await taskRepository.findByIdInWorkspace(
+      workspaceId,
+      dependsOnTaskId
+    );
+    domainEventBus.publish({
+      type: "dependency.resolved",
+      eventId: `dependency.resolved:${taskId}:${dependsOnTaskId}:${Date.now()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        blockerTaskId: dependsOnTaskId,
+        blockerTaskKey: blockerTask?.key ?? dependsOnTaskId,
+        dependentTaskId: taskId,
+      },
     });
 
     const refreshedTask = await taskRepository.findByIdInWorkspace(workspaceId, taskId);

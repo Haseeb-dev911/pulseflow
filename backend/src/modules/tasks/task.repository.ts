@@ -24,6 +24,7 @@ export interface CreateTaskRepoInput {
   statusId: string;
   priority: TaskPriority;
   assigneeIds: string[];
+  watcherIds?: string[];
   reporterId: string;
   tags: string[];
   dueDate?: Date;
@@ -306,6 +307,8 @@ export class TaskRepository {
     update: {
       $set?: Record<string, unknown>;
       $unset?: Record<string, 1>;
+      $pull?: Record<string, unknown>;
+      $addToSet?: Record<string, unknown>;
     },
     session?: ClientSession
   ): Promise<TaskDocument | null> {

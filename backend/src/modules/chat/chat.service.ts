@@ -1,5 +1,6 @@
 import { emitToUser } from "../../infrastructure/socket/socket.server.js";
 import { AppError } from "../../shared/errors/app-error.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
 import { toUserSummary, type UserSummaryDto } from "../users/user.model.js";
 import { userRepository } from "../users/user.repository.js";
@@ -212,6 +213,21 @@ export class ChatService {
         room: hydratedRoom,
       });
     }
+
+    domainEventBus.publish({
+      type: "chat.message_received",
+      eventId: `chat.message:${message.id}`,
+      workspaceId,
+      actorId: callerId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        roomId: hydratedRoom.id,
+        messageId: message.id,
+        senderId: callerId,
+        participantIds: hydratedRoom.participantIds,
+        content: message.content,
+      },
+    });
 
     return { message, room: hydratedRoom };
   }

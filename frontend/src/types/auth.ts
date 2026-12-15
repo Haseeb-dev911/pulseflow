@@ -44,6 +44,11 @@ export type Permission =
   | "settings:view"
   | "settings:manage";
 
+export interface CustomPermissionOverrides {
+  grant: Permission[];
+  deny: Permission[];
+}
+
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 
 export interface User {

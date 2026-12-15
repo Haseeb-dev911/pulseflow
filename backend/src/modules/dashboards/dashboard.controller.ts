@@ -38,7 +38,7 @@ export async function getDashboardAnalyticsController(
 ): Promise<void> {
   try {
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const analytics = await dashboardService.getDashboardAnalytics(
@@ -64,7 +64,7 @@ export async function createDashboardController(
   try {
     const body = getValidatedBody<CreateDashboardDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const dashboard = await dashboardService.createDashboard(
@@ -88,7 +88,7 @@ export async function updateDashboardController(
     const { dashboardId } = getValidatedParams<DashboardItemParamsDto>(req);
     const body = getValidatedBody<UpdateDashboardDto>(req);
     const canManageDashboards = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "dashboard:manage"
     );
     const dashboard = await dashboardService.updateDashboard(
@@ -112,7 +112,7 @@ export async function deleteDashboardController(
   try {
     const { dashboardId } = getValidatedParams<DashboardItemParamsDto>(req);
     const canManageDashboards = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "dashboard:manage"
     );
     await dashboardService.deleteDashboard(
@@ -136,11 +136,11 @@ export async function addDashboardWidgetController(
     const { dashboardId } = getValidatedParams<DashboardItemParamsDto>(req);
     const body = getValidatedBody<CreateWidgetDto>(req);
     const canManageDashboards = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "dashboard:manage"
     );
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const dashboard = await dashboardService.addWidget(
@@ -167,11 +167,11 @@ export async function updateDashboardWidgetController(
       getValidatedParams<DashboardWidgetParamsDto>(req);
     const body = getValidatedBody<UpdateWidgetDto>(req);
     const canManageDashboards = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "dashboard:manage"
     );
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const dashboard = await dashboardService.updateWidget(
@@ -198,7 +198,7 @@ export async function deleteDashboardWidgetController(
     const { dashboardId, widgetId } =
       getValidatedParams<DashboardWidgetParamsDto>(req);
     const canManageDashboards = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "dashboard:manage"
     );
     const dashboard = await dashboardService.deleteWidget(

@@ -427,10 +427,21 @@ export function AcceptInvitationCard() {
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="font-mono text-[10px]">
-              <Shield className="size-3" />
-              {preview.role}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" className="font-mono text-[10px]">
+                <Shield className="size-3" />
+                {preview.role}
+              </Badge>
+              {preview.customTag && (
+                <Badge variant="secondary" className="gap-1.5 text-[10.5px]">
+                  <span
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: preview.customTag.color }}
+                  />
+                  <span>{preview.customTag.name}</span>
+                </Badge>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 border-t border-border pt-2 text-[11px] text-muted-foreground">

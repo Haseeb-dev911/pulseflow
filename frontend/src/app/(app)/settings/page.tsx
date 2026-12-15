@@ -40,6 +40,7 @@ import {
   usePermissionCheck,
 } from "@/features/permissions";
 import { HIERARCHY_COLORS } from "@/features/spaces/components/hierarchy-dialogs";
+import { AutomationActivityPanel } from "@/features/settings/components/automation-activity-panel";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
 import type { Permission } from "@/types";
@@ -440,6 +441,13 @@ export default function SettingsPage() {
           </table>
         </div>
       </section>
+
+      {/* Read-only Backend Workflow Automation Audit (authorized admins only) */}
+      {activeWorkspaceId && (
+        <PermissionGuard permission="workspace:manage" mode="hide">
+          <AutomationActivityPanel workspaceId={activeWorkspaceId} />
+        </PermissionGuard>
+      )}
 
       {/* Transfer Ownership Confirmation Dialog */}
       <Dialog open={transferConfirmOpen} onOpenChange={setTransferConfirmOpen}>

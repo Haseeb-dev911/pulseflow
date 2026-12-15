@@ -7,6 +7,7 @@ import {
 } from "../../infrastructure/socket/socket.server.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { CustomStatusModel } from "../custom-statuses/custom-status.model.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
 import { createNotification } from "../notifications/notification.service.js";
@@ -660,6 +661,39 @@ export class GoalService {
     }
 
     await invalidateWorkspaceCache(workspaceId);
+
+    if (statusChanged) {
+      domainEventBus.publish({
+        type: "project.status_changed",
+        eventId: `project.status_changed:${updated._id.toString()}:${Date.now()}`,
+        workspaceId,
+        actorId,
+        occurredAt: new Date().toISOString(),
+        payload: {
+          goalId: updated._id.toString(),
+          title: updated.title,
+          previousStatus: existing.status,
+          nextStatus: updated.status,
+          progressPercent: updated.progressPercent,
+        },
+      });
+      if (updated.status === "COMPLETED") {
+        domainEventBus.publish({
+          type: "milestone.completed",
+          eventId: `milestone.completed:${updated._id.toString()}:${Date.now()}`,
+          workspaceId,
+          actorId,
+          occurredAt: new Date().toISOString(),
+          payload: {
+            goalId: updated._id.toString(),
+            title: updated.title,
+            ownerId: updated.ownerId.toString(),
+            linkedTaskIds: updated.linkedTaskIds.map((id) => id.toString()),
+          },
+        });
+      }
+    }
+
     await recordActivity({
       workspaceId,
       actorId,
@@ -865,6 +899,38 @@ export class GoalService {
           status: updated.status,
           note: "Auto-synced from linked task update",
         });
+
+        if (updated.status !== goal.status) {
+          domainEventBus.publish({
+            type: "project.status_changed",
+            eventId: `project.status_changed:${updated._id.toString()}:${Date.now()}`,
+            workspaceId,
+            actorId,
+            occurredAt: new Date().toISOString(),
+            payload: {
+              goalId: updated._id.toString(),
+              title: updated.title,
+              previousStatus: goal.status,
+              nextStatus: updated.status,
+              progressPercent: updated.progressPercent,
+            },
+          });
+          if (updated.status === "COMPLETED") {
+            domainEventBus.publish({
+              type: "milestone.completed",
+              eventId: `milestone.completed:${updated._id.toString()}:${Date.now()}`,
+              workspaceId,
+              actorId,
+              occurredAt: new Date().toISOString(),
+              payload: {
+                goalId: updated._id.toString(),
+                title: updated.title,
+                ownerId: updated.ownerId.toString(),
+                linkedTaskIds: updated.linkedTaskIds.map((id) => id.toString()),
+              },
+            });
+          }
+        }
       }
 
       const dto = toGoalDto(updated);

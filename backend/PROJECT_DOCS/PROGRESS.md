@@ -15,13 +15,14 @@ Milestone completion tracker across **M1–M7**.
 | **M9** | **Dashboard Analytics, Reporter Task Visibility & HTTP Console Logging** (`modules/dashboards/*`, `modules/tasks/*`, `modules/comments/*`, `modules/time-tracking/*`, `modules/index.ts`, `infrastructure/logging/logger.ts`, `error-handler.ts`) | **Complete** | `npm run typecheck`, `npm run lint`, and `npm run build` all pass (exit `0`); `GET /dashboards/analytics`, `reporterId` task filter + snapshot visibility, creator/owner-only task edits, assignee-only status changes, owner-only assignee/time-entry edits, shared read-only `/time-entries/workload`, assignee/creator comment access + `task:comment` socket events, ANSI-colored HTTP request/error terminal logger, and dev `debugError` payload |
 | **M10** | **Multi-View Task Engine Support (`PATCH /tasks/reorder`, Date-Range Filters & Private-Space Socket Isolation)** (`modules/tasks/*`) | **Complete** | Compound date-range index `{ workspaceId: 1, isArchived: 1, dueDate: 1, startDate: 1 }`, transactional `bulkWrite` `reorder`, `dueDateFrom/To`/`startDateFrom/To`/`unscheduled` filters, `task:reordered` & private-space `emitTaskRealtime()`, integration tests in `tests/integration/tasks-dependencies.test.ts` |
 | **M11** | **Phase 2 Advanced Modules & Cloudinary Fix (`documents/*`, `goals/*`, `forms/*`, `whiteboards/*`)** | **Complete** | Fixed duplicate blank `CLOUDINARY_*=` lines in `.env` & switched `STORAGE_PROVIDER=cloudinary` (verified live roundtrip); added Doc versions/comments/media/ACL, Goal 5 target types + auto `TaskService` recalc + history, 15-field Forms + public rate-limited `/public/forms/*` + uploads + CSV export + convert-to-task, and Whiteboard objects/snapshots/comments + Socket.IO `doc:*`/`whiteboard:*` rooms |
+| **M12** | **Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations (`member-tags/*`, `memberships/*`, `invitations/*`, `automations/*`)** | **Complete** | `npm run typecheck`, `npm run lint`, and `npm run build` all pass (exit `0`); `unit/rbac.test.ts` (`11/11`), `unit/automation-conditions.test.ts` (`3/3`), `integration/member-tags-permissions.test.ts` (`3/3`), `integration/automations.test.ts` (`3/3`), `integration/advanced-modules.test.ts` (`4/4`), `integration/tasks-dependencies.test.ts` (`7/7`), and `security/security.test.ts` (`10/10`) all pass; `member_tags` + `automation_executions` collections + **23 predefined backend rules** + read-only `/automations/*` audit endpoints |
 
 ---
 
 ## Codebase Inventory Metrics
 
-- **Backend Source Modules:** 25 domain modules (added `whiteboards`) + `src/modules/index.ts`
-- **Mongoose Models / Collections:** 35 collections (added `document_versions`, `document_comments`, `document_media`, `goal_progress_history`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`)
-- **RBAC Matrix:** 5 roles (`OWNER`, `ADMIN`, `MANAGER`, `MEMBER`, `GUEST`), 37 permissions
-- **Automated Test Suites:** 15 `.test.ts` files (78 tests)
-- **Backend Documentation Files:** 19 Markdown files in `backend/PROJECT_DOCS/`
+- **Backend Source Modules:** 27 domain modules (`member-tags`, `automations` added) + `src/modules/index.ts`
+- **Mongoose Models / Collections:** 37 collections (`member_tags`, `automation_executions` added)
+- **RBAC Matrix:** 5 roles (`OWNER`, `ADMIN`, `MANAGER`, `MEMBER`, `GUEST`), 37 permissions + per-member `customPermissions: { grant, deny }` overrides & workspace `member_tags`
+- **Automated Test Suites:** 19 `.test.ts` files (`unit/rbac.test.ts`, `unit/automation-conditions.test.ts`, `integration/member-tags-permissions.test.ts`, `integration/automations.test.ts` added)
+- **Backend Documentation Files:** 20 Markdown files in `backend/PROJECT_DOCS/` (plus `frontend/PROJECT_DOCS/phases/PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`)

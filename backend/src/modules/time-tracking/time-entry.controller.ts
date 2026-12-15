@@ -29,7 +29,7 @@ export async function listTimeEntriesController(
     const { items, meta } = await timeEntryService.listTimeEntries(
       req.workspace!.id,
       req.user!.id,
-      req.membership!.role,
+      req.membership!,
       query
     );
 
@@ -64,7 +64,7 @@ export async function startTimerController(
   try {
     const body = getValidatedBody<StartTimerDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -89,7 +89,7 @@ export async function stopTimerController(
   try {
     const { entryId } = getValidatedParams<TimeEntryItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -114,7 +114,7 @@ export async function createManualTimeEntryController(
   try {
     const body = getValidatedBody<CreateManualTimeEntryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -140,7 +140,7 @@ export async function updateTimeEntryController(
     const { entryId } = getValidatedParams<TimeEntryItemParamsDto>(req);
     const body = getValidatedBody<UpdateTimeEntryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const isOwner = req.membership!.role === "OWNER";
@@ -181,7 +181,7 @@ export async function deleteTimeEntryController(
   try {
     const { entryId } = getValidatedParams<TimeEntryItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const isOwner = req.membership!.role === "OWNER";

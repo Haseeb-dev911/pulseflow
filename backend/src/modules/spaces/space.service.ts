@@ -3,6 +3,7 @@ import { invalidateWorkspaceCache } from "../../infrastructure/cache/index.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { customStatusRepository } from "../custom-statuses/custom-status.repository.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
 import type { CleanupMemberFromSpacesInput } from "../workspaces/workspace-hooks.port.js";
@@ -273,6 +274,19 @@ export class SpaceService {
       entityType: "SPACE",
       entityId: created._id.toString(),
       summary: `Created space "${created.name}"`,
+    });
+
+    domainEventBus.publish({
+      type: "space.created",
+      eventId: `space.created:${created._id.toString()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        spaceId: created._id.toString(),
+        name: created.name,
+        isPrivate: created.isPrivate,
+      },
     });
 
     return toSpaceDto(created);

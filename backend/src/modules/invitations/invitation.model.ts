@@ -1,6 +1,13 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
-import { INVITABLE_ROLES, type InvitableRole } from "../../shared/constants/rbac.js";
+import {
+  ALL_PERMISSIONS,
+  INVITABLE_ROLES,
+  normalizeCustomPermissions,
+  type CustomPermissionOverrides,
+  type InvitableRole,
+} from "../../shared/constants/rbac.js";
 import { serializeDocument } from "../../shared/utils/serializer.js";
+import type { MemberTagDto } from "../member-tags/member-tag.model.js";
 
 export type InvitationStatus =
   | "PENDING"
@@ -13,6 +20,8 @@ export interface IWorkspaceInvitation {
   workspaceId: mongoose.Types.ObjectId;
   email: string;
   role: InvitableRole;
+  customTagId?: mongoose.Types.ObjectId | null;
+  customPermissions: CustomPermissionOverrides;
   teamIds: mongoose.Types.ObjectId[];
   tokenHash: string;
   invitedById: mongoose.Types.ObjectId;
@@ -33,6 +42,9 @@ export interface WorkspaceInvitationDto {
   workspaceId: string;
   email: string;
   role: InvitableRole;
+  customTagId?: string | null;
+  customTag?: MemberTagDto | null;
+  customPermissions: CustomPermissionOverrides;
   teamIds: string[];
   invitedById: string;
   status: InvitationStatus;
@@ -60,6 +72,31 @@ const workspaceInvitationSchema = new Schema<WorkspaceInvitationDocument>(
       type: String,
       enum: INVITABLE_ROLES,
       required: true,
+    },
+    customTagId: {
+      type: Schema.Types.ObjectId,
+      ref: "MemberTag",
+      default: null,
+    },
+    customPermissions: {
+      grant: {
+        type: [
+          {
+            type: String,
+            enum: ALL_PERMISSIONS,
+          },
+        ],
+        default: [],
+      },
+      deny: {
+        type: [
+          {
+            type: String,
+            enum: ALL_PERMISSIONS,
+          },
+        ],
+        default: [],
+      },
     },
     teamIds: {
       type: [
@@ -125,6 +162,20 @@ export const WorkspaceInvitationModel: Model<WorkspaceInvitationDocument> =
     workspaceInvitationSchema
   );
 
-export function toInvitationDto(doc: unknown): WorkspaceInvitationDto {
-  return serializeDocument<WorkspaceInvitationDto>(doc);
+export function toInvitationDto(
+  doc: unknown,
+  customTag?: MemberTagDto | null
+): WorkspaceInvitationDto {
+  const serialized = serializeDocument<
+    Omit<WorkspaceInvitationDto, "customTag" | "customPermissions"> & {
+      customPermissions?: Partial<CustomPermissionOverrides>;
+    }
+  >(doc);
+
+  return {
+    ...serialized,
+    customTagId: serialized.customTagId ?? null,
+    ...(customTag !== undefined ? { customTag } : {}),
+    customPermissions: normalizeCustomPermissions(serialized.customPermissions),
+  };
 }

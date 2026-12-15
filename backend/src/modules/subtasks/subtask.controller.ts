@@ -22,7 +22,7 @@ export async function createSubtaskController(
     const { taskId } = getValidatedParams<SubtaskCollectionParamsDto>(req);
     const body = getValidatedBody<CreateSubtaskDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -49,7 +49,7 @@ export async function updateSubtaskController(
     const { taskId, subtaskId } = getValidatedParams<SubtaskItemParamsDto>(req);
     const body = getValidatedBody<UpdateSubtaskDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -76,7 +76,7 @@ export async function deleteSubtaskController(
   try {
     const { taskId, subtaskId } = getValidatedParams<SubtaskItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 

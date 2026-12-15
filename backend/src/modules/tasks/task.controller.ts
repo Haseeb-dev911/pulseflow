@@ -29,7 +29,7 @@ export async function listTasksController(
   try {
     const query = getValidatedQuery<ListTasksQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -54,7 +54,7 @@ export async function getTaskController(
   try {
     const { taskId } = getValidatedParams<TaskItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -79,10 +79,10 @@ export async function createTaskController(
   try {
     const body = getValidatedBody<CreateTaskDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
-    const canAssignTask = hasPermission(req.membership!.role, "task:assign");
+    const canAssignTask = hasPermission(req.membership!, "task:assign");
 
     const task = await taskService.createTask(
       req.workspace!.id,
@@ -107,10 +107,10 @@ export async function updateTaskController(
     const { taskId } = getValidatedParams<TaskItemParamsDto>(req);
     const body = getValidatedBody<UpdateTaskDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
-    const canAssignTask = hasPermission(req.membership!.role, "task:assign");
+    const canAssignTask = hasPermission(req.membership!, "task:assign");
     const isOwner = req.membership!.role === "OWNER";
 
     const task = await taskService.updateTask(
@@ -137,7 +137,7 @@ export async function reorderTasksController(
   try {
     const body = getValidatedBody<ReorderTasksDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const isOwner = req.membership!.role === "OWNER";
@@ -164,7 +164,7 @@ export async function deleteTaskController(
   try {
     const { taskId } = getValidatedParams<TaskItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const isOwner = req.membership!.role === "OWNER";
@@ -192,7 +192,7 @@ export async function addTaskDependencyController(
     const { taskId } = getValidatedParams<TaskItemParamsDto>(req);
     const { dependsOnTaskId } = getValidatedBody<AddTaskDependencyDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -219,7 +219,7 @@ export async function removeTaskDependencyController(
     const { taskId, dependsOnTaskId } =
       getValidatedParams<TaskDependencyParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 

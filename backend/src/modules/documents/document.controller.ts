@@ -38,7 +38,7 @@ export async function listDocumentsController(
   try {
     const query = getValidatedQuery<ListDocumentsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const docs = await documentService.listDocuments(
@@ -61,7 +61,7 @@ export async function getDocumentController(
   try {
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const doc = await documentService.getDocumentById(
@@ -84,7 +84,7 @@ export async function createDocumentController(
   try {
     const body = getValidatedBody<CreateDocumentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const doc = await documentService.createDocument(
@@ -108,7 +108,7 @@ export async function updateDocumentController(
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const body = getValidatedBody<UpdateDocumentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const doc = await documentService.updateDocument(
@@ -132,7 +132,7 @@ export async function deleteDocumentController(
   try {
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await documentService.deleteDocument(
@@ -155,7 +155,7 @@ export async function listDocumentVersionsController(
   try {
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const versions = await documentService.listVersions(
@@ -179,7 +179,7 @@ export async function restoreDocumentVersionController(
     const { docId, versionId } =
       getValidatedParams<DocumentVersionParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const doc = await documentService.restoreVersion(
@@ -203,7 +203,7 @@ export async function listDocumentCommentsController(
   try {
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comments = await documentService.listComments(
@@ -227,7 +227,7 @@ export async function createDocumentCommentController(
     const { docId } = getValidatedParams<DocumentItemParamsDto>(req);
     const body = getValidatedBody<CreateDocumentCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comment = await documentService.createComment(
@@ -253,7 +253,7 @@ export async function updateDocumentCommentController(
       getValidatedParams<DocumentCommentParamsDto>(req);
     const body = getValidatedBody<UpdateDocumentCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comment = await documentService.updateComment(
@@ -279,7 +279,7 @@ export async function deleteDocumentCommentController(
     const { docId, commentId } =
       getValidatedParams<DocumentCommentParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await documentService.deleteComment(
@@ -311,7 +311,7 @@ export async function uploadDocumentMediaController(
     }
 
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const media = await documentService.uploadMedia(
@@ -335,7 +335,7 @@ export async function getDocumentMediaController(
   try {
     const { docId, mediaId } = getValidatedParams<DocumentMediaParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const { media, stream } = await documentService.getMediaStream(

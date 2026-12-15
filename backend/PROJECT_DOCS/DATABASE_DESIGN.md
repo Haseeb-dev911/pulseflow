@@ -4,12 +4,12 @@
 
 PulseFlow uses **MongoDB** (MongoDB Atlas Replica Set in production, `MongoMemoryReplSet` in automated tests) accessed through **Mongoose 9** (`strictQuery: true`, `maxPoolSize: 20`, `serverSelectionTimeoutMS: 10000`).
 
-The schema spans **35 collections** across five logical domains (plus M8 `chat_rooms`/`chat_messages` and M11 Docs/Goals/Forms/Whiteboards child collections):
+The schema spans **37 collections** across five logical domains (plus M8 `chat_rooms`/`chat_messages`, M11 Docs/Goals/Forms/Whiteboards child collections, and M12 `member_tags`/`automation_executions`):
 - **Identity & Auth (4):** `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
-- **Workspace & Collaboration (6):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `teams`, `chat_rooms`, `chat_messages`
+- **Workspace & Collaboration (7):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `member_tags`, `teams`, `chat_rooms`, `chat_messages`
 - **Hierarchy & Configuration (5):** `spaces`, `folders`, `lists`, `custom_statuses`, `custom_fields`
 - **Task Execution & Time Tracking (6):** `tasks`, `subtasks`, `task_dependencies`, `comments`, `attachments`, `time_entries`
-- **Engagement, Audit & Advanced Modules (14):** `activity_logs`, `notifications`, `dashboards`, `documents`, `document_versions`, `document_comments`, `document_media`, `goals`, `goal_progress_history`, `forms`, `form_submissions`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`
+- **Engagement, Audit, Automations & Advanced Modules (15):** `activity_logs`, `automation_executions`, `notifications`, `dashboards`, `documents`, `document_versions`, `document_comments`, `document_media`, `goals`, `goal_progress_history`, `forms`, `form_submissions`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`
 
 ---
 
@@ -112,6 +112,8 @@ The schema spans **35 collections** across five logical domains (plus M8 `chat_r
 | `whiteboard_snapshots` | `{ workspaceId: 1, whiteboardId: 1, createdAt: -1 }` | Named whiteboard restore snapshots |
 | `whiteboard_comments` | `{ workspaceId: 1, whiteboardId: 1, createdAt: 1 }` | Spatial canvas comments |
 | `dashboards` | `{ workspaceId: 1, createdById: 1, isShared: 1 }` | Shared & personal user dashboards |
+| `member_tags` | `{ workspaceId: 1, slug: 1 }` (**Unique**), `{ workspaceId: 1, name: 1 }` | Workspace-scoped organizational member tags |
+| `automation_executions` | `{ idempotencyKey: 1 }` (**Unique**), `{ workspaceId: 1, createdAt: -1 }`, `{ workspaceId: 1, ruleId: 1, createdAt: -1 }`, `{ status: 1, nextRetryAt: 1, lockedUntil: 1 }`, `{ createdAt: 1 }` (**30-day TTL**) | Automation execution ledger, idempotency lock, retry queue, & automatic pruning |
 
 ---
 

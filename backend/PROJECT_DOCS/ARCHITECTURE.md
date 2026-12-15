@@ -66,16 +66,16 @@ To keep `middleware/` and core `workspaces/`/`memberships/`/`invitations/` indep
 
 ---
 
-## 4. Domain Modules Inventory (23 Modules)
+## 4. Domain Modules Inventory (27 Modules)
 
 | Group | Modules (`src/modules/*`) |
 | :--- | :--- |
 | **Identity & Auth** | `auth`, `users` |
-| **Tenancy & People** | `workspaces`, `memberships`, `invitations`, `teams` |
+| **Tenancy & People** | `workspaces`, `memberships`, `invitations`, `member-tags`, `teams`, `chat` |
 | **Hierarchy & Config** | `spaces`, `folders`, `lists`, `custom-statuses`, `custom-fields` |
 | **Task Execution** | `tasks` (`Task` + `TaskDependency`), `subtasks`, `comments`, `attachments` |
-| **Time & Insights** | `time-tracking`, `notifications`, `activity-logs`, `dashboards`, `search` |
-| **Collaboration** | `documents`, `goals`, `forms` (`Form` + `FormSubmission`) |
+| **Time & Insights** | `time-tracking`, `notifications`, `activity-logs`, `dashboards`, `search`, `automations` |
+| **Collaboration** | `documents`, `goals`, `forms` (`Form` + `FormSubmission`), `whiteboards` |
 
 ---
 

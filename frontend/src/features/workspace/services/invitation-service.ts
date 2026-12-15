@@ -1,5 +1,11 @@
 import { apiClient, buildQueryString } from "@/lib/api-client";
-import type { Role, User, Workspace, WorkspaceMember } from "@/types";
+import type {
+  CustomPermissionOverrides,
+  Role,
+  User,
+  Workspace,
+  WorkspaceMember,
+} from "@/types";
 import type {
   InvitationPreview,
   PendingUserInvitation,
@@ -29,6 +35,8 @@ export interface CreateWorkspaceInvitationPayload {
   email: string;
   role: Exclude<Role, "OWNER">;
   teamIds?: string[];
+  customTagId?: string | null;
+  customPermissions?: CustomPermissionOverrides;
 }
 
 export async function previewInvitation(
@@ -109,12 +117,20 @@ export async function createWorkspaceInvitation(
     email: string;
     role: Exclude<Role, "OWNER">;
     teamIds?: string[];
+    customTagId?: string | null;
+    customPermissions?: CustomPermissionOverrides;
   } = {
     email: payload.email.trim().toLowerCase(),
     role: payload.role,
   };
   if (payload.teamIds !== undefined) {
     body.teamIds = payload.teamIds;
+  }
+  if (payload.customTagId !== undefined) {
+    body.customTagId = payload.customTagId;
+  }
+  if (payload.customPermissions !== undefined) {
+    body.customPermissions = payload.customPermissions;
   }
 
   const data = await apiClient.post<{ invitation: WorkspaceInvitation }>(

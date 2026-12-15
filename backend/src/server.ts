@@ -8,6 +8,10 @@ import {
   closeSocketServer,
   initSocketServer,
 } from "./infrastructure/socket/socket.server.js";
+import {
+  startAutomationWorker,
+  stopAutomationWorker,
+} from "./modules/automations/automation.module.js";
 
 let httpServer: Server | null = null;
 let isShuttingDown = false;
@@ -19,6 +23,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   logger.info({ signal }, "Shutting down PulseFlow backend");
 
   try {
+    stopAutomationWorker();
     await closeSocketServer();
     if (httpServer) {
       await new Promise<void>((resolve) => {
@@ -65,6 +70,7 @@ async function startServer(): Promise<void> {
   const app = createApp();
   httpServer = createServer(app);
   initSocketServer(httpServer);
+  startAutomationWorker();
 
   httpServer.listen(env.PORT, "0.0.0.0", () => {
     logger.info(

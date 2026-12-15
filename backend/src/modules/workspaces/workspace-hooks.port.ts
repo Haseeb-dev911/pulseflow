@@ -3,6 +3,7 @@ import type { ClientSession } from "mongoose";
 export type ActivityEntityType =
   | "WORKSPACE"
   | "MEMBER"
+  | "MEMBER_TAG"
   | "INVITATION"
   | "TEAM"
   | "SPACE"
@@ -19,7 +20,8 @@ export type ActivityEntityType =
   | "DOC"
   | "GOAL"
   | "FORM"
-  | "WHITEBOARD";
+  | "WHITEBOARD"
+  | "AUTOMATION";
 
 export type NotificationType =
   | "TASK_ASSIGNED"

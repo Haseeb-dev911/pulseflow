@@ -23,7 +23,7 @@ export async function listWorkspaceCommentsController(
   try {
     const query = getValidatedQuery<ListWorkspaceCommentsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -48,7 +48,7 @@ export async function listTaskCommentsController(
   try {
     const { taskId } = getValidatedParams<CommentTaskParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -74,7 +74,7 @@ export async function createCommentController(
     const { taskId } = getValidatedParams<CommentTaskParamsDto>(req);
     const body = getValidatedBody<CreateCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -101,7 +101,7 @@ export async function updateCommentController(
     const { taskId, commentId } = getValidatedParams<CommentItemParamsDto>(req);
     const body = getValidatedBody<UpdateCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -128,10 +128,10 @@ export async function deleteCommentController(
   try {
     const { taskId, commentId } = getValidatedParams<CommentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
-    const canDeleteAnyTask = hasPermission(req.membership!.role, "task:delete");
+    const canDeleteAnyTask = hasPermission(req.membership!, "task:delete");
 
     await commentService.deleteComment(
       req.workspace!.id,

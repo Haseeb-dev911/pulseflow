@@ -5,6 +5,7 @@ import type { ActivityEntityType } from "../workspaces/workspace-hooks.port.js";
 export const ACTIVITY_ENTITY_TYPES: readonly ActivityEntityType[] = [
   "WORKSPACE",
   "MEMBER",
+  "MEMBER_TAG",
   "INVITATION",
   "TEAM",
   "SPACE",
@@ -22,6 +23,7 @@ export const ACTIVITY_ENTITY_TYPES: readonly ActivityEntityType[] = [
   "GOAL",
   "FORM",
   "WHITEBOARD",
+  "AUTOMATION",
 ] as const;
 
 export interface IActivityLog {

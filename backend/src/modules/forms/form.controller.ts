@@ -42,7 +42,7 @@ export async function listFormsController(
   try {
     const query = getValidatedQuery<ListFormsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const forms = await formService.listForms(
@@ -65,7 +65,7 @@ export async function createFormController(
   try {
     const body = getValidatedBody<CreateFormDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const form = await formService.createForm(
@@ -89,7 +89,7 @@ export async function updateFormController(
     const { formId } = getValidatedParams<FormItemParamsDto>(req);
     const body = getValidatedBody<UpdateFormDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const form = await formService.updateForm(
@@ -113,7 +113,7 @@ export async function deleteFormController(
   try {
     const { formId } = getValidatedParams<FormItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await formService.deleteForm(
@@ -137,7 +137,7 @@ export async function listFormSubmissionsController(
     const { formId } = getValidatedParams<FormItemParamsDto>(req);
     const query = getValidatedQuery<ListFormSubmissionsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const result = await formService.listSubmissions(
@@ -166,7 +166,7 @@ export async function exportFormSubmissionsCsvController(
   try {
     const { formId } = getValidatedParams<FormItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const { filename, csv } = await formService.exportSubmissionsCsv(
@@ -195,7 +195,7 @@ export async function submitFormController(
     const { formId } = getValidatedParams<FormItemParamsDto>(req);
     const body = getValidatedBody<SubmitFormDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const result = await formService.submitForm(
@@ -220,7 +220,7 @@ export async function convertSubmissionToTaskController(
     const { formId, submissionId } =
       getValidatedParams<FormSubmissionParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const result = await formService.convertSubmissionToTask(
@@ -247,7 +247,7 @@ export async function uploadWorkspaceFormFileController(
       throw AppError.badRequest('A file upload in field "file" is required.');
     }
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const upload = await formService.uploadWorkspaceFormFile(
@@ -271,7 +271,7 @@ export async function downloadFormUploadController(
   try {
     const { formId, uploadId } = getValidatedParams<FormUploadParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const { upload, stream } = await formService.getFormUploadStream(

@@ -1,7 +1,7 @@
 # Progress Tracker — PulseFlow (`pulseflow-web`)
 
-**Last Updated:** 2026-12-14  
-**Current Milestone:** Phase 07 / Advanced Collaboration Modules (Docs, Goals, Forms & Whiteboards) Complete  
+**Last Updated:** 2026-12-16  
+**Current Milestone:** Phase 12 / Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations Complete  
 **Next Milestone / Task:** Production Hardening & Final Deployment Prep
 
 ---
@@ -16,6 +16,7 @@
 | **Phase 06 — Task Management, Dashboards & Account UX** | `TaskDetailDialog` (status, priority, assignees, estimate, subtasks, comments, assignee timer), My Tasks (`Assigned to Me` + `Created by Me`), interactive `/dashboards` analytics + custom widget boards, persistent DB timer + tab-close save, top-right Profile & Password editor, hidden unauthorized buttons, and production copy cleanup | `DONE` |
 | **Phase 07 — Multi-View Task Engines (Kanban, Calendar & Timeline)** | Shared `TaskViewsWorkspace` (`List`, `Kanban`, `Calendar`, `Timeline`), `@dnd-kit` Kanban drag/reorder + `PATCH /tasks/reorder`, `date-fns` Month/Week/Day Calendar with drag-to-reschedule & unscheduled drawer, interactive Gantt Timeline with pointer drag/resize & SVG dependency arrows, `TaskDetailDialog` start dates & dependency links, private-space-safe Socket.IO sync (`task:reordered`), and `PHASE_06_MULTI_VIEW_TASK_ENGINES.md` | `DONE` |
 | **Phases 08–11 — Docs, Goals, Forms & Whiteboards (`PHASE_07_ADVANCED_MODULES.md`)** | Tiptap collaborative Docs (slash commands, tables, checklists, Cloudinary images, versions/restore, comments, private sharing), Goals/OKRs (5 target types, auto task-progress recalculation, SVG history chart), Dynamic `@dnd-kit` Forms (15 fields, public `/f/[slug]`, Cloudinary uploads, CSV export, convert-to-task), and Collaborative Infinite Whiteboards (`PulseFlowCanvasEngine`, cursors, snapshots, spatial comments, entity cards) | `DONE` |
+| **Phase 12 — Custom Member Tags, Granular Permissions & Backend Automations (`PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`)** | Workspace `MemberTagsSection` CRUD, `InviteMemberDialog` & `MemberAccessDialog` with Role + Custom Tag + `PermissionMatrixEditor` overrides, `resolveEffectivePermissions()` parity in UI guards/hooks, `AcceptInvitationCard` access summary, read-only `AutomationActivityPanel` in `/settings`, and 23 predefined backend workflow rules | `DONE` |
 
 ---
 

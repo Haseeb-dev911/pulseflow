@@ -53,6 +53,44 @@ export const ALL_PERMISSIONS = [
 
 export type Permission = (typeof ALL_PERMISSIONS)[number];
 
+export interface CustomPermissionOverrides {
+  grant: Permission[];
+  deny: Permission[];
+}
+
+export type RbacSubject =
+  | Role
+  | {
+      role: Role;
+      customPermissions?: CustomPermissionOverrides | null;
+    };
+
+/** Permissions strictly locked to the Workspace Owner and never grantable via overrides. */
+export const OWNER_ONLY_PERMISSIONS: readonly Permission[] = [
+  "workspace:delete",
+] as const;
+
+/** High-privilege permissions that cannot be granted to GUEST or MEMBER base roles. */
+export const ELEVATED_MANAGEMENT_PERMISSIONS: readonly Permission[] = [
+  "workspace:manage",
+  "member:manage",
+  "settings:manage",
+] as const;
+
+/** Baseline permissions an active workspace member cannot be stripped of via deny overrides. */
+export const NON_DENIABLE_PERMISSIONS: readonly Permission[] = [
+  "workspace:view",
+] as const;
+
+const ALL_PERMISSION_SET: ReadonlySet<string> = new Set(ALL_PERMISSIONS);
+const OWNER_ONLY_SET: ReadonlySet<Permission> = new Set(OWNER_ONLY_PERMISSIONS);
+const ELEVATED_SET: ReadonlySet<Permission> = new Set(
+  ELEVATED_MANAGEMENT_PERMISSIONS
+);
+const NON_DENIABLE_SET: ReadonlySet<Permission> = new Set(
+  NON_DENIABLE_PERMISSIONS
+);
+
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: "Workspace Owner",
   ADMIN: "Admin",
@@ -145,23 +183,134 @@ const ROLE_PERMISSION_SETS: Record<Role, ReadonlySet<Permission>> = {
   GUEST: new Set(GUEST_PERMISSIONS),
 };
 
-export function hasPermission(role: Role, permission: Permission): boolean {
+function extractRoleAndOverrides(subject: RbacSubject): {
+  role: Role;
+  customPermissions?: CustomPermissionOverrides | null;
+} {
+  if (typeof subject === "string") {
+    return { role: subject, customPermissions: undefined };
+  }
+  return subject;
+}
+
+export function normalizeCustomPermissions(
+  overrides?: Partial<CustomPermissionOverrides> | null
+): CustomPermissionOverrides {
+  const grantSet = new Set<Permission>();
+  const denySet = new Set<Permission>();
+
+  for (const p of overrides?.grant ?? []) {
+    if (ALL_PERMISSION_SET.has(p)) {
+      grantSet.add(p);
+    }
+  }
+  for (const p of overrides?.deny ?? []) {
+    if (ALL_PERMISSION_SET.has(p) && !grantSet.has(p)) {
+      denySet.add(p);
+    }
+  }
+
+  return {
+    grant: ALL_PERMISSIONS.filter((p) => grantSet.has(p)),
+    deny: ALL_PERMISSIONS.filter((p) => denySet.has(p)),
+  };
+}
+
+export function isPermissionGrantAllowedForRole(
+  targetRole: Role,
+  permission: Permission
+): boolean {
+  if (targetRole === "OWNER") return false;
+  if (OWNER_ONLY_SET.has(permission)) return false;
+  if (
+    (targetRole === "GUEST" || targetRole === "MEMBER") &&
+    ELEVATED_SET.has(permission)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Resolves effective permissions using strict precedence:
+ * 1. OWNER is immutable (all owner permissions).
+ * 2. Start from ROLE_PERMISSIONS[role].
+ * 3. Add validated grant overrides (respecting role tier & owner-only locks).
+ * 4. Subtract deny overrides (preserving baseline NON_DENIABLE_PERMISSIONS).
+ */
+export function resolveEffectivePermissions(
+  subject: RbacSubject
+): Permission[] {
+  const { role, customPermissions } = extractRoleAndOverrides(subject);
+  const base = ROLE_PERMISSIONS[role];
+  if (!base) return [];
+  if (role === "OWNER" || !customPermissions) {
+    return [...base];
+  }
+
+  const effective = new Set<Permission>(base);
+
+  for (const permission of customPermissions.grant ?? []) {
+    if (
+      ALL_PERMISSION_SET.has(permission) &&
+      isPermissionGrantAllowedForRole(role, permission)
+    ) {
+      effective.add(permission);
+    }
+  }
+
+  for (const permission of customPermissions.deny ?? []) {
+    if (
+      ALL_PERMISSION_SET.has(permission) &&
+      !NON_DENIABLE_SET.has(permission)
+    ) {
+      effective.delete(permission);
+    }
+  }
+
+  return ALL_PERMISSIONS.filter((p) => effective.has(p));
+}
+
+export function hasPermission(
+  subject: RbacSubject,
+  permission: Permission
+): boolean {
+  const { role, customPermissions } = extractRoleAndOverrides(subject);
+  if (role === "OWNER" || !customPermissions) {
+    return ROLE_PERMISSION_SETS[role]?.has(permission) ?? false;
+  }
+
+  if (NON_DENIABLE_SET.has(permission) && ROLE_PERMISSION_SETS[role]?.has(permission)) {
+    return true;
+  }
+
+  if (customPermissions.deny?.includes(permission)) {
+    return false;
+  }
+
+  if (
+    customPermissions.grant?.includes(permission) &&
+    isPermissionGrantAllowedForRole(role, permission)
+  ) {
+    return true;
+  }
+
   return ROLE_PERMISSION_SETS[role]?.has(permission) ?? false;
 }
 
 export function hasAnyPermission(
-  role: Role,
+  subject: RbacSubject,
   permissions: readonly Permission[]
 ): boolean {
   if (permissions.length === 0) return true;
-  return permissions.some((permission) => hasPermission(role, permission));
+  return permissions.some((permission) => hasPermission(subject, permission));
 }
 
 export function hasAllPermissions(
-  role: Role,
+  subject: RbacSubject,
   permissions: readonly Permission[]
 ): boolean {
-  return permissions.every((permission) => hasPermission(role, permission));
+  return permissions.every((permission) => hasPermission(subject, permission));
 }
 
 export function getRolePermissions(role: Role): readonly Permission[] {

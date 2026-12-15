@@ -17,7 +17,7 @@ export function requirePermission(...permissions: Permission[]) {
       return;
     }
 
-    if (!hasAllPermissions(req.membership.role, permissions)) {
+    if (!hasAllPermissions(req.membership, permissions)) {
       next(
         AppError.forbidden(
           "You do not have the required permission to perform this action."
@@ -41,7 +41,7 @@ export function requireAnyPermission(...permissions: Permission[]) {
       return;
     }
 
-    if (!hasAnyPermission(req.membership.role, permissions)) {
+    if (!hasAnyPermission(req.membership, permissions)) {
       next(
         AppError.forbidden(
           "You do not have permission to perform this action."

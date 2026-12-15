@@ -2,7 +2,11 @@ import bcrypt from "bcryptjs";
 import { env, isTest } from "../../config/env.js";
 import { getCacheProvider } from "../../infrastructure/cache/index.js";
 import { emailService } from "../../infrastructure/email/email.service.js";
-import type { InvitableRole } from "../../shared/constants/rbac.js";
+import {
+  normalizeCustomPermissions,
+  type InvitableRole,
+  type RbacSubject,
+} from "../../shared/constants/rbac.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import {
   generateRandomToken,
@@ -17,10 +21,16 @@ import {
   type RequestMeta,
 } from "../auth/auth.service.js";
 import {
+  toMemberTagDto,
+  type MemberTagDto,
+} from "../member-tags/member-tag.model.js";
+import { memberTagRepository } from "../member-tags/member-tag.repository.js";
+import {
   toMembershipDto,
   type WorkspaceMembershipDto,
 } from "../memberships/membership.model.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
+import { validateAndNormalizeCustomPermissions } from "../memberships/permission-policy.js";
 import { teamRepository } from "../teams/team.repository.js";
 import {
   toUserDto,
@@ -58,6 +68,7 @@ export interface InvitationPreviewDto {
   inviterName: string;
   inviterTitle: string;
   role: InvitableRole;
+  customTag?: Pick<MemberTagDto, "id" | "name" | "color"> | null;
   maskedEmail: string;
   hasExistingAccount: boolean;
   expiresAt: string;
@@ -72,6 +83,7 @@ export interface PendingUserInvitationDto {
   workspaceLogoColor: string;
   workspaceLogoInitials: string;
   role: InvitableRole;
+  customTag?: Pick<MemberTagDto, "id" | "name" | "color"> | null;
   inviterName: string;
   inviterTitle: string;
   expiresAt: string;
@@ -90,16 +102,32 @@ export class InvitationService {
     const inviterIds = Array.from(
       new Set(invitations.map((inv) => inv.invitedById.toString()))
     );
-    const inviters = await userRepository.findByIds(inviterIds);
+    const tagIds = Array.from(
+      new Set(
+        invitations
+          .map((inv) => (inv.customTagId ? inv.customTagId.toString() : null))
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    const [inviters, tags] = await Promise.all([
+      userRepository.findByIds(inviterIds),
+      memberTagRepository.findByIdsInWorkspace(workspaceId, tagIds),
+    ]);
     const inviterById = new Map<string, UserSummaryDto>();
     for (const u of inviters) {
       const summary = toUserSummary(u);
       inviterById.set(summary.id, summary);
     }
+    const tagById = new Map<string, MemberTagDto>();
+    for (const tag of tags) {
+      const dto = toMemberTagDto(tag);
+      tagById.set(dto.id, dto);
+    }
 
     const now = new Date();
     return invitations.map((inv) => {
-      const dto = toInvitationDto(inv);
+      const tagId = inv.customTagId ? inv.customTagId.toString() : null;
+      const dto = toInvitationDto(inv, tagId ? tagById.get(tagId) ?? null : null);
       const effectiveStatus =
         dto.status === "PENDING" && inv.expiresAt <= now
           ? "EXPIRED"
@@ -115,10 +143,49 @@ export class InvitationService {
   async createInvitation(
     workspaceId: string,
     inviterId: string,
-    input: CreateInvitationDto
+    input: CreateInvitationDto,
+    actorSubject?: RbacSubject
   ): Promise<HydratedWorkspaceInvitationDto> {
     const normalizedEmail = input.email.toLowerCase().trim();
     const uniqueTeamIds = Array.from(new Set(input.teamIds));
+
+    let resolvedActorSubject = actorSubject;
+    if (!resolvedActorSubject) {
+      const inviterMembership = await membershipRepository.findActiveMembership(
+        workspaceId,
+        inviterId
+      );
+      if (!inviterMembership) {
+        throw AppError.forbidden("Active workspace membership is required.");
+      }
+      resolvedActorSubject = {
+        role: inviterMembership.role,
+        customPermissions: normalizeCustomPermissions(
+          inviterMembership.customPermissions
+        ),
+      };
+    }
+
+    const customPermissions = validateAndNormalizeCustomPermissions({
+      targetRole: input.role,
+      rawOverrides: input.customPermissions,
+      actorSubject: resolvedActorSubject,
+    });
+
+    let resolvedCustomTag: MemberTagDto | null = null;
+    if (input.customTagId) {
+      const tag = await memberTagRepository.findByIdInWorkspace(
+        workspaceId,
+        input.customTagId
+      );
+      if (!tag) {
+        throw AppError.badRequest(
+          "Selected custom tag does not belong to this workspace.",
+          ErrorCode.CROSS_TENANT_REFERENCE
+        );
+      }
+      resolvedCustomTag = toMemberTagDto(tag);
+    }
 
     if (uniqueTeamIds.length > 0) {
       const validTeamCount = await teamRepository.countByIdsInWorkspace(
@@ -181,6 +248,8 @@ export class InvitationService {
       workspaceId,
       email: normalizedEmail,
       role: input.role,
+      customTagId: input.customTagId ?? null,
+      customPermissions,
       teamIds: uniqueTeamIds,
       tokenHash: sha256(rawToken),
       invitedById: inviterId,
@@ -214,6 +283,7 @@ export class InvitationService {
         metadata: {
           invitationId: created._id.toString(),
           role: input.role,
+          ...(resolvedCustomTag ? { customTagName: resolvedCustomTag.name } : {}),
         },
       });
     }
@@ -224,11 +294,11 @@ export class InvitationService {
       action: "INVITATION_SENT",
       entityType: "INVITATION",
       entityId: created._id.toString(),
-      summary: `Invited ${normalizedEmail} to workspace as ${input.role}`,
+      summary: `Invited ${normalizedEmail} to workspace as ${input.role}${resolvedCustomTag ? ` (${resolvedCustomTag.name})` : ""}`,
     });
 
     return {
-      ...toInvitationDto(created),
+      ...toInvitationDto(created, resolvedCustomTag),
       invitedBy: toUserSummary(inviter),
     };
   }
@@ -291,8 +361,15 @@ export class InvitationService {
       summary: `Resent invitation to ${updated.email}`,
     });
 
+    const tagDoc = updated.customTagId
+      ? await memberTagRepository.findByIdInWorkspace(
+          workspaceId,
+          updated.customTagId.toString()
+        )
+      : null;
+
     return {
-      ...toInvitationDto(updated),
+      ...toInvitationDto(updated, tagDoc ? toMemberTagDto(tagDoc) : null),
       invitedBy: inviter ? toUserSummary(inviter) : undefined,
     };
   }
@@ -339,10 +416,16 @@ export class InvitationService {
       throw AppError.notFound("Invitation not found.");
     }
 
-    const [workspace, inviter, existingAccount] = await Promise.all([
+    const [workspace, inviter, existingAccount, customTag] = await Promise.all([
       workspaceRepository.findActiveById(invitation.workspaceId.toString()),
       userRepository.findById(invitation.invitedById.toString()),
       userRepository.findByEmail(invitation.email),
+      invitation.customTagId
+        ? memberTagRepository.findByIdInWorkspace(
+            invitation.workspaceId.toString(),
+            invitation.customTagId.toString()
+          )
+        : Promise.resolve(null),
     ]);
 
     if (!workspace) {
@@ -361,6 +444,9 @@ export class InvitationService {
       inviterName: inviter?.name ?? "Workspace Admin",
       inviterTitle: inviter?.title ?? "Team Member",
       role: invitation.role,
+      customTag: customTag
+        ? { id: customTag._id.toString(), name: customTag.name, color: customTag.color }
+        : null,
       maskedEmail: maskEmail(invitation.email),
       hasExistingAccount: Boolean(existingAccount),
       expiresAt: invitation.expiresAt.toISOString(),
@@ -382,10 +468,24 @@ export class InvitationService {
     const inviterIds = Array.from(
       new Set(invitations.map((inv) => inv.invitedById.toString()))
     );
+    const tagIds = Array.from(
+      new Set(
+        invitations
+          .map((inv) => (inv.customTagId ? inv.customTagId.toString() : null))
+          .filter((id): id is string => Boolean(id))
+      )
+    );
 
-    const [workspaces, inviters] = await Promise.all([
+    const [workspaces, inviters, tags] = await Promise.all([
       workspaceRepository.findActiveByIds(workspaceIds),
       userRepository.findByIds(inviterIds),
+      tagIds.length > 0
+        ? Promise.all(
+            workspaceIds.map((wsId) =>
+              memberTagRepository.findByIdsInWorkspace(wsId, tagIds)
+            )
+          ).then((groups) => groups.flat())
+        : Promise.resolve([]),
     ]);
 
     const workspaceById = new Map(
@@ -394,12 +494,16 @@ export class InvitationService {
     const inviterById = new Map(
       inviters.map((u) => [u._id.toString(), u])
     );
+    const tagById = new Map(
+      tags.map((t) => [t._id.toString(), { id: t._id.toString(), name: t.name, color: t.color }])
+    );
 
     const results: PendingUserInvitationDto[] = [];
     for (const inv of invitations) {
       const ws = workspaceById.get(inv.workspaceId.toString());
       if (!ws) continue;
       const inviter = inviterById.get(inv.invitedById.toString());
+      const tagId = inv.customTagId ? inv.customTagId.toString() : null;
       results.push({
         id: inv._id.toString(),
         workspaceId: ws._id.toString(),
@@ -408,6 +512,7 @@ export class InvitationService {
         workspaceLogoColor: ws.logoColor,
         workspaceLogoInitials: ws.logoInitials,
         role: inv.role,
+        customTag: tagId ? tagById.get(tagId) ?? null : null,
         inviterName: inviter?.name ?? "Workspace Admin",
         inviterTitle: inviter?.title ?? "Team Member",
         expiresAt: inv.expiresAt.toISOString(),
@@ -513,6 +618,13 @@ export class InvitationService {
         accepted.acceptedByUserId = newUser._id;
         await accepted.save(session ? { session } : undefined);
 
+        const inheritedTagId = invitation.customTagId
+          ? invitation.customTagId.toString()
+          : null;
+        const inheritedPermissions = normalizeCustomPermissions(
+          invitation.customPermissions
+        );
+
         const userId = newUser._id.toString();
         const { membership, wasAlreadyActive } =
           await membershipRepository.upsertActiveMembership(
@@ -520,6 +632,8 @@ export class InvitationService {
               workspaceId,
               userId,
               role: invitation.role,
+              customTagId: inheritedTagId,
+              customPermissions: inheritedPermissions,
               invitedById: invitation.invitedById.toString(),
             },
             session
@@ -553,10 +667,22 @@ export class InvitationService {
           session,
         });
 
+        const tagDoc = inheritedTagId
+          ? await memberTagRepository.findByIdInWorkspace(
+              workspaceId,
+              inheritedTagId,
+              session
+            )
+          : null;
+
         return {
           user: toUserDto(newUser),
           workspace: toWorkspaceDto(updatedWorkspace),
-          membership: toMembershipDto(membership, teamIds),
+          membership: toMembershipDto(
+            membership,
+            teamIds,
+            tagDoc ? toMemberTagDto(tagDoc) : null
+          ),
         };
       });
 
@@ -614,12 +740,21 @@ export class InvitationService {
         );
       }
 
+      const inheritedTagId = invitation.customTagId
+        ? invitation.customTagId.toString()
+        : null;
+      const inheritedPermissions = normalizeCustomPermissions(
+        invitation.customPermissions
+      );
+
       const { membership, wasAlreadyActive } =
         await membershipRepository.upsertActiveMembership(
           {
             workspaceId,
             userId: authenticatedUser.id,
             role: invitation.role,
+            customTagId: inheritedTagId,
+            customPermissions: inheritedPermissions,
             invitedById: invitation.invitedById.toString(),
           },
           session
@@ -668,10 +803,22 @@ export class InvitationService {
         session,
       });
 
+      const tagDoc = inheritedTagId
+        ? await memberTagRepository.findByIdInWorkspace(
+            workspaceId,
+            inheritedTagId,
+            session
+          )
+        : null;
+
       return {
         user: toUserDto(updatedUser),
         workspace: toWorkspaceDto(updatedWorkspace),
-        membership: toMembershipDto(membership, teamIds),
+        membership: toMembershipDto(
+          membership,
+          teamIds,
+          tagDoc ? toMemberTagDto(tagDoc) : null
+        ),
       };
     });
 

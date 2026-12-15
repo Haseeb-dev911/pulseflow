@@ -1,6 +1,10 @@
 import { invalidateWorkspaceCache } from "../../infrastructure/cache/index.js";
 import { emitToWorkspace } from "../../infrastructure/socket/socket.server.js";
-import { hasPermission, type Role } from "../../shared/constants/rbac.js";
+import {
+  hasPermission,
+  type RbacSubject,
+  type Role,
+} from "../../shared/constants/rbac.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import type { PaginationMeta } from "../../shared/types/api-response.js";
 import { buildPaginationMeta, parsePagination } from "../../shared/utils/pagination.js";
@@ -78,11 +82,11 @@ export class TimeEntryService {
   async listTimeEntries(
     workspaceId: string,
     callerId: string,
-    callerRole: Role,
+    callerSubject: RbacSubject,
     query: ListTimeEntriesQueryDto
   ): Promise<{ items: TimeEntryDto[]; meta: PaginationMeta }> {
-    const canManageWorkspace = hasPermission(callerRole, "workspace:manage");
-    const canViewTeamTime = hasPermission(callerRole, "time:view_all");
+    const canManageWorkspace = hasPermission(callerSubject, "workspace:manage");
+    const canViewTeamTime = hasPermission(callerSubject, "time:view_all");
 
     let scopedUserId: string | undefined;
     let allowedUserIds: string[] | undefined;

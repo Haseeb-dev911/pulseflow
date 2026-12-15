@@ -7,6 +7,7 @@ import {
 import type {
   Attachment,
   CustomField,
+  CustomPermissionOverrides,
   CustomStatus,
   Folder,
   List,
@@ -890,12 +891,20 @@ export async function updateMember(
   updates: {
     role?: Role;
     inviteStatus?: "ACTIVE" | "DEACTIVATED";
+    customTagId?: string | null;
+    customPermissions?: CustomPermissionOverrides;
   }
 ): Promise<WorkspaceMember> {
   const body: Record<string, unknown> = {};
   if (updates.role !== undefined) body.role = updates.role;
   if (updates.inviteStatus !== undefined) {
     body.inviteStatus = updates.inviteStatus;
+  }
+  if (updates.customTagId !== undefined) {
+    body.customTagId = updates.customTagId;
+  }
+  if (updates.customPermissions !== undefined) {
+    body.customPermissions = updates.customPermissions;
   }
 
   const data = await apiClient.patch<{ member: WorkspaceMember }>(

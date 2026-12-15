@@ -1,12 +1,23 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
-import { ALL_ROLES, type Role } from "../../shared/constants/rbac.js";
+import {
+  ALL_PERMISSIONS,
+  ALL_ROLES,
+  normalizeCustomPermissions,
+  resolveEffectivePermissions,
+  type CustomPermissionOverrides,
+  type Permission,
+  type Role,
+} from "../../shared/constants/rbac.js";
 import type { MemberInviteStatus, MembershipContextData } from "../../shared/types/common.js";
 import { serializeDocument } from "../../shared/utils/serializer.js";
+import type { MemberTagDto } from "../member-tags/member-tag.model.js";
 
 export interface IWorkspaceMembership {
   workspaceId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
   role: Role;
+  customTagId?: mongoose.Types.ObjectId | null;
+  customPermissions: CustomPermissionOverrides;
   inviteStatus: MemberInviteStatus;
   invitedById?: mongoose.Types.ObjectId;
   joinedAt: Date;
@@ -23,6 +34,10 @@ export interface WorkspaceMembershipDto {
   workspaceId: string;
   userId: string;
   role: Role;
+  customTagId?: string | null;
+  customTag?: MemberTagDto | null;
+  customPermissions: CustomPermissionOverrides;
+  effectivePermissions: Permission[];
   inviteStatus: MemberInviteStatus;
   teamIds: string[];
   joinedAt: string;
@@ -45,6 +60,31 @@ const workspaceMembershipSchema = new Schema<WorkspaceMembershipDocument>(
       type: String,
       enum: ALL_ROLES,
       required: true,
+    },
+    customTagId: {
+      type: Schema.Types.ObjectId,
+      ref: "MemberTag",
+      default: null,
+    },
+    customPermissions: {
+      grant: {
+        type: [
+          {
+            type: String,
+            enum: ALL_PERMISSIONS,
+          },
+        ],
+        default: [],
+      },
+      deny: {
+        type: [
+          {
+            type: String,
+            enum: ALL_PERMISSIONS,
+          },
+        ],
+        default: [],
+      },
     },
     inviteStatus: {
       type: String,
@@ -69,6 +109,7 @@ const workspaceMembershipSchema = new Schema<WorkspaceMembershipDocument>(
 workspaceMembershipSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
 workspaceMembershipSchema.index({ userId: 1, inviteStatus: 1 });
 workspaceMembershipSchema.index({ workspaceId: 1, role: 1, inviteStatus: 1 });
+workspaceMembershipSchema.index({ workspaceId: 1, customTagId: 1 });
 
 export const WorkspaceMembershipModel: Model<WorkspaceMembershipDocument> =
   (mongoose.models.WorkspaceMembership as
@@ -81,14 +122,31 @@ export const WorkspaceMembershipModel: Model<WorkspaceMembershipDocument> =
 
 export function toMembershipDto(
   doc: unknown,
-  teamIds: string[] = []
+  teamIds: string[] = [],
+  customTag?: MemberTagDto | null
 ): WorkspaceMembershipDto {
-  const base = serializeDocument<Omit<WorkspaceMembershipDto, "teamIds"> & {
-    createdAt?: string;
-    updatedAt?: string;
-  }>(doc, ["createdAt", "updatedAt"]);
+  const base = serializeDocument<
+    Omit<
+      WorkspaceMembershipDto,
+      "teamIds" | "customTag" | "effectivePermissions" | "customPermissions"
+    > & {
+      customPermissions?: Partial<CustomPermissionOverrides>;
+      createdAt?: string;
+      updatedAt?: string;
+    }
+  >(doc, ["createdAt", "updatedAt"]);
+  const customPermissions = normalizeCustomPermissions(base.customPermissions);
+  const effectivePermissions = resolveEffectivePermissions({
+    role: base.role,
+    customPermissions,
+  });
+
   return {
     ...base,
+    customTagId: base.customTagId ?? null,
+    ...(customTag !== undefined ? { customTag } : {}),
+    customPermissions,
+    effectivePermissions,
     teamIds,
   };
 }
@@ -96,11 +154,14 @@ export function toMembershipDto(
 export function toMembershipContextData(
   doc: WorkspaceMembershipDocument
 ): MembershipContextData {
+  const customPermissions = normalizeCustomPermissions(doc.customPermissions);
   return {
     id: doc._id.toString(),
     workspaceId: doc.workspaceId.toString(),
     userId: doc.userId.toString(),
     role: doc.role,
+    customTagId: doc.customTagId ? doc.customTagId.toString() : null,
+    customPermissions,
     inviteStatus: doc.inviteStatus,
   };
 }

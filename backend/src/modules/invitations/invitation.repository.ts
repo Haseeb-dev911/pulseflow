@@ -1,5 +1,8 @@
 import type { ClientSession } from "mongoose";
-import type { InvitableRole } from "../../shared/constants/rbac.js";
+import type {
+  CustomPermissionOverrides,
+  InvitableRole,
+} from "../../shared/constants/rbac.js";
 import {
   WorkspaceInvitationModel,
   type WorkspaceInvitationDocument,
@@ -9,6 +12,8 @@ export interface CreateInvitationInput {
   workspaceId: string;
   email: string;
   role: InvitableRole;
+  customTagId?: string | null;
+  customPermissions?: CustomPermissionOverrides;
   teamIds: string[];
   tokenHash: string;
   invitedById: string;

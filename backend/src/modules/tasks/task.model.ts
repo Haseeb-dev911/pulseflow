@@ -28,6 +28,7 @@ export interface ITask {
   statusId: mongoose.Types.ObjectId;
   priority: TaskPriority;
   assigneeIds: mongoose.Types.ObjectId[];
+  watcherIds: mongoose.Types.ObjectId[];
   reporterId: mongoose.Types.ObjectId;
   tags: string[];
   dueDate?: Date | null;
@@ -60,6 +61,7 @@ export interface TaskDto {
   statusId: string;
   priority: TaskPriority;
   assigneeIds: string[];
+  watcherIds: string[];
   reporterId: string;
   tags: string[];
   dueDate?: string;
@@ -154,6 +156,19 @@ const taskSchema = new Schema<TaskDocument>(
       validate: {
         validator: (arr: unknown[]) => arr.length <= 25,
         message: "A task cannot exceed 25 assignees.",
+      },
+    },
+    watcherIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr: unknown[]) => arr.length <= 50,
+        message: "A task cannot exceed 50 watchers.",
       },
     },
     reporterId: {
@@ -273,6 +288,7 @@ export function toTaskDto(
 
   return {
     ...(serialized as Omit<TaskDto, "subtasks" | "dependencyTaskIds">),
+    watcherIds: Array.isArray(serialized.watcherIds) ? serialized.watcherIds : [],
     subtasks: hydration?.subtasks ?? [],
     dependencyTaskIds: hydration?.dependencyTaskIds ?? [],
   };

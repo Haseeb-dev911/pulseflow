@@ -1,4 +1,9 @@
-import type { Role, UserStatus } from "./auth";
+import type {
+  CustomPermissionOverrides,
+  Permission,
+  Role,
+  UserStatus,
+} from "./auth";
 
 export interface UserSummary {
   id: string;
@@ -41,11 +46,26 @@ export type InvitationStatus =
   | "REVOKED"
   | "EXPIRED";
 
+export interface MemberTag {
+  id: string;
+  workspaceId: string;
+  name: string;
+  slug: string;
+  color: string;
+  description: string;
+  createdById: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WorkspaceInvitation {
   id: string;
   workspaceId: string;
   email: string;
   role: Exclude<Role, "OWNER">;
+  customTagId?: string | null;
+  customTag?: MemberTag | null;
+  customPermissions?: CustomPermissionOverrides;
   teamIds: string[];
   invitedById: string;
   status: InvitationStatus;
@@ -64,6 +84,7 @@ export interface InvitationPreview {
   inviterName: string;
   inviterTitle: string;
   role: Exclude<Role, "OWNER">;
+  customTag?: Pick<MemberTag, "id" | "name" | "color"> | null;
   maskedEmail: string;
   hasExistingAccount: boolean;
   expiresAt: string;
@@ -78,6 +99,7 @@ export interface PendingUserInvitation {
   workspaceLogoColor: string;
   workspaceLogoInitials: string;
   role: Exclude<Role, "OWNER">;
+  customTag?: Pick<MemberTag, "id" | "name" | "color"> | null;
   inviterName: string;
   inviterTitle: string;
   expiresAt: string;
@@ -152,6 +174,10 @@ export interface WorkspaceMember {
   workspaceId: string;
   userId: string;
   role: Role;
+  customTagId?: string | null;
+  customTag?: MemberTag | null;
+  customPermissions?: CustomPermissionOverrides;
+  effectivePermissions?: Permission[];
   inviteStatus: MemberInviteStatus;
   teamIds: string[];
   joinedAt: string;

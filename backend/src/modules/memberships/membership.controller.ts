@@ -43,7 +43,8 @@ export async function updateMemberController(
       req.workspace!.id,
       req.user!.id,
       memberId,
-      body
+      body,
+      req.membership!
     );
     sendSuccess(res, { member }, "Workspace member updated successfully.");
   } catch (err) {

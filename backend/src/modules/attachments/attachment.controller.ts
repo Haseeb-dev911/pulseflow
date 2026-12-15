@@ -27,7 +27,7 @@ export async function listTaskAttachmentsController(
   try {
     const { taskId } = getValidatedParams<TaskAttachmentsParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -56,7 +56,7 @@ export async function uploadAttachmentController(
     }
 
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -82,7 +82,7 @@ export async function downloadAttachmentController(
   try {
     const { attachmentId } = getValidatedParams<AttachmentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -124,10 +124,10 @@ export async function deleteAttachmentController(
   try {
     const { attachmentId } = getValidatedParams<AttachmentItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
-    const canUpdateTask = hasPermission(req.membership!.role, "task:update");
+    const canUpdateTask = hasPermission(req.membership!, "task:update");
 
     await attachmentService.deleteAttachment(
       req.workspace!.id,

@@ -3,6 +3,8 @@ import { emitToWorkspace } from "../../infrastructure/socket/socket.server.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import type { AutomationExecutionContext } from "../automations/events/automation-events.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { membershipRepository } from "../memberships/membership.repository.js";
 import { createNotification } from "../notifications/notification.service.js";
 import {
@@ -174,7 +176,8 @@ export class CommentService {
     actorId: string,
     canManageWorkspace: boolean,
     taskId: string,
-    input: CreateCommentDto
+    input: CreateCommentDto,
+    options?: { automationContext?: AutomationExecutionContext }
   ): Promise<HydratedCommentDto> {
     const task = await taskRepository.findByIdInWorkspace(workspaceId, taskId);
     if (!task) {
@@ -184,7 +187,7 @@ export class CommentService {
     const isParticipant =
       task.reporterId.toString() === actorId ||
       task.assigneeIds.some((id) => id.toString() === actorId);
-    if (!isParticipant) {
+    if (!options?.automationContext && !isParticipant) {
       await assertSpaceAccess(
         workspaceId,
         task.spaceId.toString(),
@@ -279,6 +282,62 @@ export class CommentService {
       taskId,
       comment: hydrated,
     });
+
+    const nowIso = new Date().toISOString();
+    const commentId = hydrated.id;
+    domainEventBus.publish({
+      type: "comment.created",
+      eventId: `comment.created:${commentId}`,
+      workspaceId,
+      actorId,
+      occurredAt: nowIso,
+      context: options?.automationContext,
+      payload: {
+        commentId,
+        entityType: "TASK",
+        entityId: taskId,
+        body: hydrated.body,
+        mentions: hydrated.mentions,
+        task: {
+          id: task._id.toString(),
+          key: task.key,
+          workspaceId,
+          spaceId: task.spaceId.toString(),
+          folderId: task.folderId ? task.folderId.toString() : null,
+          listId: task.listId.toString(),
+          title: task.title,
+          description: task.description,
+          statusId: task.statusId.toString(),
+          priority: task.priority,
+          assigneeIds: task.assigneeIds.map((id) => id.toString()),
+          watcherIds: (task.watcherIds ?? []).map((id) => id.toString()),
+          reporterId: task.reporterId.toString(),
+          tags: task.tags,
+          dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+          startDate: task.startDate ? task.startDate.toISOString() : null,
+          estimatedMinutes: task.estimatedMinutes ?? null,
+        },
+      },
+    });
+
+    if (hydrated.mentions.length > 0) {
+      domainEventBus.publish({
+        type: "mention.created",
+        eventId: `mention.created:${commentId}`,
+        workspaceId,
+        actorId,
+        occurredAt: nowIso,
+        context: options?.automationContext,
+        payload: {
+          entityType: "TASK",
+          entityId: taskId,
+          commentId,
+          mentionedUserIds: hydrated.mentions,
+          body: hydrated.body,
+        },
+      });
+    }
+
     return hydrated;
   }
 

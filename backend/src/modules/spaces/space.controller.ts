@@ -22,7 +22,7 @@ export async function listSpacesController(
   try {
     const query = getValidatedQuery<ListSpacesQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const spaces = await spaceService.listSpaces(
@@ -67,7 +67,7 @@ export async function updateSpaceController(
     }>(req);
     const body = getValidatedBody<UpdateSpaceDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const space = await spaceService.updateSpace(
@@ -94,7 +94,7 @@ export async function archiveSpaceController(
       spaceId: string;
     }>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const space = await spaceService.archiveSpace(
@@ -120,7 +120,7 @@ export async function restoreSpaceController(
       spaceId: string;
     }>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const space = await spaceService.restoreSpace(
@@ -146,7 +146,7 @@ export async function deleteSpaceController(
       spaceId: string;
     }>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await spaceService.deleteSpace(
@@ -173,7 +173,7 @@ export async function addSpaceMemberController(
     }>(req);
     const body = getValidatedBody<AddSpaceMemberDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const space = await spaceService.addSpaceMember(
@@ -201,7 +201,7 @@ export async function removeSpaceMemberController(
       userId: string;
     }>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const space = await spaceService.removeSpaceMember(
