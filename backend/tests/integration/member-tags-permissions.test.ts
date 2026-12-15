@@ -279,4 +279,96 @@ describe("Custom Member Tags & Granular Permissions (Integration)", () => {
     });
     expect(inviteCount).toBeGreaterThanOrEqual(1);
   });
+
+  it("exposes overrides on invitation preview, blocks concurrent double-accept, and enforces self/actor grant limits", async () => {
+    const ctx = await createWorkspaceWithOwner({ workspaceName: "Concurrency Org" });
+
+    // Create a custom tag and invite with overrides -> verify preview exposes customPermissions
+    const tagRes = await ctx.owner.agent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/member-tags`)
+      .send({ name: "Security QA", color: "#0EA5E9" })
+      .expect(201);
+    const tagId = tagRes.body.data.tag.id as string;
+
+    const raceEmail = nextEmail("double-accept");
+    await ctx.owner.agent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/invitations`)
+      .send({
+        email: raceEmail,
+        role: "MEMBER",
+        customTagId: tagId,
+        customPermissions: {
+          grant: ["goal:manage"],
+          deny: ["doc:create"],
+        },
+      })
+      .expect(201);
+
+    const token = extractInvitationToken(findLatestEmailTo(raceEmail));
+    const previewRes = await createAgent()
+      .get(`/api/v1/invitations/preview?token=${encodeURIComponent(token)}`)
+      .expect(200);
+    expect(previewRes.body.data.customTag.name).toBe("Security QA");
+    expect(previewRes.body.data.customPermissions).toEqual({
+      grant: ["goal:manage"],
+      deny: ["doc:create"],
+    });
+
+    // Concurrent double-accept: only one succeeds (200) and the second fails cleanly
+    const a1 = createAgent();
+    const a2 = createAgent();
+    const [r1, r2] = await Promise.all([
+      a1.post("/api/v1/invitations/accept").send({
+        token,
+        name: "Race User One",
+        password: "Password123!",
+      }),
+      a2.post("/api/v1/invitations/accept").send({
+        token,
+        name: "Race User Two",
+        password: "Password123!",
+      }),
+    ]);
+    const statuses = [r1.status, r2.status].sort((x, y) => x - y);
+    expect(statuses[0]).toBe(200);
+    expect(statuses[1]).toBeGreaterThanOrEqual(400);
+
+    // Non-OWNER actor cannot grant permissions they do not possess, nor edit their own overrides
+    const manager = await inviteAndAcceptNewMember({
+      ownerAgent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      role: "MANAGER",
+      name: "Scoped Manager",
+    });
+    const peerMember = await inviteAndAcceptNewMember({
+      ownerAgent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      role: "MEMBER",
+      name: "Peer Member",
+    });
+
+    // Owner grants `member:manage` to MANAGER (note: MANAGER still lacks `space:delete`)
+    await ctx.owner.agent
+      .patch(
+        `/api/v1/workspaces/${ctx.workspace.id}/members/${manager.membership.id}`
+      )
+      .send({ customPermissions: { grant: ["member:manage"], deny: [] } })
+      .expect(200);
+
+    // Self-override change blocked
+    await manager.agent
+      .patch(
+        `/api/v1/workspaces/${ctx.workspace.id}/members/${manager.membership.id}`
+      )
+      .send({ customPermissions: { grant: ["member:invite"], deny: [] } })
+      .expect(403);
+
+    // Cannot grant `space:delete` because manager lacks it
+    await manager.agent
+      .patch(
+        `/api/v1/workspaces/${ctx.workspace.id}/members/${peerMember.membership.id}`
+      )
+      .send({ customPermissions: { grant: ["space:delete"], deny: [] } })
+      .expect(403);
+  });
 });

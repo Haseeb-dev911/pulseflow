@@ -37,6 +37,7 @@ import {
   PasswordInput,
 } from "@/features/auth/components/auth-ui-primitives";
 import { useAuthStore } from "@/features/auth/store/auth-store";
+import { PERMISSION_CATALOG } from "@/features/permissions/permissions";
 import {
   acceptInvitation,
   declineInvitation,
@@ -443,6 +444,56 @@ export function AcceptInvitationCard() {
               )}
             </div>
           </div>
+
+          {((preview.customPermissions?.grant?.length ?? 0) > 0 ||
+            (preview.customPermissions?.deny?.length ?? 0) > 0) && (
+            <div className="space-y-1.5 border-t border-border pt-2 text-[11px]">
+              {preview.customPermissions?.grant &&
+                preview.customPermissions.grant.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                      Extra access:
+                    </span>
+                    {preview.customPermissions.grant.map((perm) => {
+                      const label =
+                        PERMISSION_CATALOG.find((p) => p.permission === perm)
+                          ?.label ?? perm;
+                      return (
+                        <Badge
+                          key={`grant-${perm}`}
+                          variant="secondary"
+                          className="border border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                        >
+                          +{label}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                )}
+              {preview.customPermissions?.deny &&
+                preview.customPermissions.deny.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-medium text-amber-700 dark:text-amber-300">
+                      Restricted:
+                    </span>
+                    {preview.customPermissions.deny.map((perm) => {
+                      const label =
+                        PERMISSION_CATALOG.find((p) => p.permission === perm)
+                          ?.label ?? perm;
+                      return (
+                        <Badge
+                          key={`deny-${perm}`}
+                          variant="secondary"
+                          className="border border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300"
+                        >
+                          -{label}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                )}
+            </div>
+          )}
 
           <div className="flex items-center gap-2 border-t border-border pt-2 text-[11px] text-muted-foreground">
             <Building2 className="size-3.5 shrink-0" />

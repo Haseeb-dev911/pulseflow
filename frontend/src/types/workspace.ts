@@ -85,6 +85,7 @@ export interface InvitationPreview {
   inviterTitle: string;
   role: Exclude<Role, "OWNER">;
   customTag?: Pick<MemberTag, "id" | "name" | "color"> | null;
+  customPermissions?: CustomPermissionOverrides;
   maskedEmail: string;
   hasExistingAccount: boolean;
   expiresAt: string;
@@ -100,6 +101,7 @@ export interface PendingUserInvitation {
   workspaceLogoInitials: string;
   role: Exclude<Role, "OWNER">;
   customTag?: Pick<MemberTag, "id" | "name" | "color"> | null;
+  customPermissions?: CustomPermissionOverrides;
   inviterName: string;
   inviterTitle: string;
   expiresAt: string;

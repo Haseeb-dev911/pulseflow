@@ -47,7 +47,7 @@ export interface TimeEntry {
   userId: string;
   description: string;
   startedAt: string;
-  endedAt?: string;
+  endedAt?: string | null;
   durationMinutes: number;
   billable: boolean;
   createdAt: string;

@@ -283,3 +283,50 @@ Verification was run after the final code edit (adding atomic `taskService.mutat
 2. **Scheduled Sweep Scale:** `AutomationSchedulerWorker` sweeps workspaces sequentially every 5 minutes in the single Express process; if PulseFlow scales to thousands of active workspaces or multi-instance horizontal scaling, the sweep should move to a distributed queue/cron lock (e.g., BullMQ + Redis) while keeping the `automation_executions` idempotency index unchanged.
 3. **One Tag vs Many Tags per Member:** Currently a membership carries one primary `customTagId` (`ObjectId | null`) for clean UI badges; extending to multi-tags (`tagIds: ObjectId[]`) in the future would be additive without breaking existing RBAC.
 4. **Socket Push on Access Change:** When an Admin updates a member's `customTagId` or `customPermissions`, `/snapshot` refreshes across tabs; pushing an explicit `member:access_updated` event directly to `user:{targetUserId}` would instantly refresh open client menus without waiting for navigation/snapshot reload.
+
+---
+
+## Post-Implementation Debugging & Regression Audit
+
+Following initial delivery of Phase 12, a structured debugging and regression audit investigated all 5 failing backend test assertions, the Vitest parallel worker crash, RBAC/custom permission propagation, automation concurrency, and frontend permission integration.
+
+### 1. Original Failures & Root Causes
+1. **`tests/integration/time-tracking.test.ts:42` (`endedAt` received `undefined` instead of `null`) — Confirmed Bug:**
+   - **Root Cause:** `toTimeEntryDto()` in `backend/src/modules/time-tracking/time-entry.model.ts` explicitly deleted `serialized.endedAt` whenever `endedAt === null`, stripping active-timer state from API responses.
+2. **`tests/integration/time-tracking.test.ts:125` (`PATCH /time-entries/:id` returned `400 Bad Request`) — Confirmed Bug:**
+   - **Root Cause:** Extending `durationMinutes` alone on a completed manual entry in `backend/src/modules/time-tracking/time-entry.service.ts` computed `nextEndedAt = existing.startedAt + durationMinutes * 60000`, pushing `endedAt` past `Date.now() + FUTURE_CLOCK_SKEW_MS` inside `assertValidTimeRange()`.
+3. **`tests/integration/tasks-dependencies.test.ts` (Parallel worker crash, exit code `3221226505`) — Confirmed Infrastructure Contention:**
+   - **Root Cause:** `backend/vitest.config.ts` ran `pool: "forks"` with uncapped workers, spawning ~8 simultaneous `MongoMemoryReplSet` (`mongod` WiredTiger) processes on Windows and exhausting worker heap/stack resources.
+4. **`tests/e2e/scenarios.test.ts:123` (`emailMsg.html` `"MEMBER"` vs `"Member"`) — Pre-Existing Divergence (Unchanged):**
+   - **Root Cause:** `workspace-invitation-email.ts` intentionally renders `ROLE_LABELS[role]` (`"Member"`), whereas this legacy E2E assertion checked uppercase `"MEMBER"`.
+5. **`tests/integration/invitations.test.ts:152` (`maskedEmail` `"n***0@example.com"` vs `"***@"`) — Pre-Existing Divergence (Unchanged):**
+   - **Root Cause:** `maskEmail()` in `backend/src/shared/utils/crypto.ts` preserves both first and last characters of local parts (`"a***e@example.com"`, explicitly tested by `tests/unit/crypto.test.ts:48`).
+6. **`tests/integration/teams-rbac.test.ts:96` (`403 Forbidden` when `MANAGER` deletes `MEMBER`-created task) — Intentional M9 Policy (Unchanged):**
+   - **Root Cause:** M9 restricted `taskService.deleteTask()` so only the task creator (`reporterId`) or Workspace `OWNER` can delete tasks (`"Only the task creator or workspace owner can delete this task."`). Bypassing this rule would weaken security.
+
+### 2. Audit Bugs Discovered & Fixes Applied
+| Area | Bug Found | Fix Applied | File(s) Changed |
+| :--- | :--- | :--- | :--- |
+| **Time Tracking Active DTO** | `toTimeEntryDto` removed `endedAt: null` | Preserved `endedAt: null` on active timer DTOs & typed `endedAt?: string \| null` | `backend/src/modules/time-tracking/time-entry.model.ts`, `frontend/src/types/task.ts` |
+| **Time Tracking Duration Update** | Extending `durationMinutes` pushed `endedAt` into future | Anchored completed entries to `existing.endedAt` and slid `startedAt` backward when `startedAt`/`endedAt` omitted | `backend/src/modules/time-tracking/time-entry.service.ts` |
+| **Vitest Windows Worker Pool** | Unbounded forks crashed `mongod` workers (`3221226505`) | Configured `maxWorkers: 2` in Vitest fork pool | `backend/vitest.config.ts` |
+| **Frontend Sidebar RBAC** | `useNavigationState()` checked `can(role, ...)` instead of effective overrides | Switched to `usePermissionCheck()` so sidebar nav respects `customPermissions` (`grant` & `deny`) | `frontend/src/features/navigation/hooks/use-navigation-state.ts` |
+| **Invitation Preview Access Display** | `previewInvitation` & `listPendingForUser` omitted `customPermissions` | Exposed normalized `customPermissions` on `InvitationPreviewDto` / `PendingUserInvitationDto` and rendered extra/restricted badges in `AcceptInvitationCard` | `backend/src/modules/invitations/invitation.service.ts`, `frontend/src/types/workspace.ts`, `frontend/src/features/auth/components/accept-invitation-card.tsx` |
+
+### 3. Regression Tests Added
+- `backend/tests/integration/member-tags-permissions.test.ts`:
+  - Verified `GET /invitations/preview` exposes `customTag` and `customPermissions` (`grant` / `deny`).
+  - Verified concurrent double-accept (`Promise.all` with two `POST /invitations/accept` requests) allows only 1 winner (`200`) and rejects the duplicate (`>= 400`).
+  - Verified non-`OWNER` actors cannot edit their own `customPermissions` (`403`) or grant permissions they do not possess (`403`).
+- `backend/tests/integration/automations.test.ts`:
+  - Verified parallel `taskService.mutateTaskTags` updates preserve all tags atomically without overwrites.
+  - Verified retry exhaustion transitions `AutomationExecution` cleanly to `DEAD_LETTER`.
+
+### 4. Final Verification Results (Post-Fixes)
+- **Backend `npm run typecheck`, `npm run lint`, `npm run build`:** Passed (`exit 0`).
+- **Targeted Suites (`7 / 7 files, 41 / 41 tests passed`):** `time-tracking.test.ts`, `member-tags-permissions.test.ts`, `automations.test.ts`, `tasks-dependencies.test.ts`, `rbac.test.ts`, `automation-conditions.test.ts`, `security.test.ts`.
+- **Full Backend Regression (`npm test` with `maxWorkers: 2`):** **Zero worker crashes** — `16 passed | 3 failed (19 files)`, `92 passed | 3 failed (95 tests)`. The 3 remaining failures are the documented pre-existing divergences listed above (`scenarios.test.ts:123`, `invitations.test.ts:152`, `teams-rbac.test.ts:96`).
+- **Frontend `npm run typecheck`, `npm run lint`, `npm run build`:** Passed (`exit 0`, `28/28` routes built).
+
+### 5. Remaining Known Issues / Manual Follow-ups
+- Decide separately whether `tests/e2e/scenarios.test.ts:123`, `tests/integration/invitations.test.ts:152`, and `tests/integration/teams-rbac.test.ts:96` should have their legacy assertions aligned with `ROLE_LABELS`, `crypto.test.ts`, and M9 creator/owner delete ownership rules.

@@ -7,6 +7,7 @@ import { automationSchedulerWorker } from "../../src/modules/automations/workers
 import { GoalModel } from "../../src/modules/goals/goal.model.js";
 import { NotificationModel } from "../../src/modules/notifications/notification.model.js";
 import { TaskModel } from "../../src/modules/tasks/task.model.js";
+import { taskService } from "../../src/modules/tasks/task.service.js";
 import {
   createWorkspaceWithOwner,
   inviteAndAcceptNewMember,
@@ -329,5 +330,62 @@ describe("Backend Workflow Automations (Integration)", () => {
     ).lean();
     expect(updatedRetry?.status).toBe("SUCCEEDED");
     expect(updatedRetry?.attempts).toBe(2);
+
+    // Parallel tag mutations do not clobber each other
+    const tagRaceRes = await ctx.owner.agent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/tasks`)
+      .send({
+        listId: ctx.defaultListId,
+        title: "Parallel Tag Task",
+      })
+      .expect(201);
+    const raceTaskId = tagRaceRes.body.data.task.id as string;
+
+    await Promise.all([
+      taskService.mutateTaskTags(ctx.workspace.id, ctx.owner.user.id, raceTaskId, {
+        add: ["alpha"],
+      }),
+      taskService.mutateTaskTags(ctx.workspace.id, ctx.owner.user.id, raceTaskId, {
+        add: ["beta"],
+      }),
+    ]);
+    await domainEventBus.flushAll();
+
+    const raceReloaded = await TaskModel.findById(raceTaskId).lean();
+    expect(raceReloaded?.tags).toEqual(
+      expect.arrayContaining(["alpha", "beta"])
+    );
+
+    // Dead-letter exhaustion when maxAttempts is reached on an unregistered rule
+    const deadLetterDoc = await AutomationExecutionModel.create({
+      workspaceId: ctx.workspace.id,
+      ruleId: "nonexistent.rule",
+      ruleName: "Exhausted Rule",
+      eventType: "schedule.recurring_digest",
+      eventId: "dl-ev-1",
+      entityType: "WORKSPACE",
+      entityId: ctx.workspace.id,
+      idempotencyKey: `dead-letter-test:${Date.now()}`,
+      correlationId: "dl-corr-1",
+      depth: 0,
+      status: "RETRY_SCHEDULED",
+      attempts: 2,
+      maxAttempts: 3,
+      nextRetryAt: new Date(Date.now() - 1000),
+      payloadSnapshot: {
+        type: "schedule.recurring_digest",
+        eventId: "dl-ev-1",
+        workspaceId: ctx.workspace.id,
+        actorId: ctx.owner.user.id,
+        occurredAt: new Date().toISOString(),
+        payload: { periodKey: "2026-12-16-dl" },
+      },
+    });
+    await automationEngine.processDueRetries();
+    const deadReloaded = await AutomationExecutionModel.findById(
+      deadLetterDoc._id
+    ).lean();
+    expect(deadReloaded?.status).toBe("DEAD_LETTER");
+    expect(deadReloaded?.errorMessage).toContain("no longer registered");
   });
 });

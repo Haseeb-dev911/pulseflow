@@ -9,7 +9,7 @@ import {
   type NavSection,
   PRIMARY_NAV_ITEMS,
 } from "@/config/navigation";
-import { can, useRole } from "@/features/permissions";
+import { usePermissionCheck } from "@/features/permissions";
 
 export type AppNavSection = NavSection;
 export type AppNavIconName = NavIconName;
@@ -176,22 +176,22 @@ export const useNavigationStore = create<NavigationStoreState>()(
 );
 
 export function useNavigationState() {
-  const role = useRole();
+  const { role, can } = usePermissionCheck();
   const store = useNavigationStore();
 
   const visibleNavItems = useMemo(
     () =>
-      APP_NAV_ITEMS.filter((item) => can(role, item.requiredPermission)),
-    [role]
+      APP_NAV_ITEMS.filter((item) => can(item.requiredPermission)),
+    [can]
   );
 
   const navWithAccess = useMemo(
     () =>
       APP_NAV_ITEMS.map((item) => ({
         ...item,
-        allowed: can(role, item.requiredPermission),
+        allowed: can(item.requiredPermission),
       })),
-    [role]
+    [can]
   );
 
   const isFavorite = (id: string) =>

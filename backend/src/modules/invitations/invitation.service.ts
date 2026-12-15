@@ -4,6 +4,7 @@ import { getCacheProvider } from "../../infrastructure/cache/index.js";
 import { emailService } from "../../infrastructure/email/email.service.js";
 import {
   normalizeCustomPermissions,
+  type CustomPermissionOverrides,
   type InvitableRole,
   type RbacSubject,
 } from "../../shared/constants/rbac.js";
@@ -69,6 +70,7 @@ export interface InvitationPreviewDto {
   inviterTitle: string;
   role: InvitableRole;
   customTag?: Pick<MemberTagDto, "id" | "name" | "color"> | null;
+  customPermissions?: CustomPermissionOverrides;
   maskedEmail: string;
   hasExistingAccount: boolean;
   expiresAt: string;
@@ -84,6 +86,7 @@ export interface PendingUserInvitationDto {
   workspaceLogoInitials: string;
   role: InvitableRole;
   customTag?: Pick<MemberTagDto, "id" | "name" | "color"> | null;
+  customPermissions?: CustomPermissionOverrides;
   inviterName: string;
   inviterTitle: string;
   expiresAt: string;
@@ -447,6 +450,7 @@ export class InvitationService {
       customTag: customTag
         ? { id: customTag._id.toString(), name: customTag.name, color: customTag.color }
         : null,
+      customPermissions: normalizeCustomPermissions(invitation.customPermissions),
       maskedEmail: maskEmail(invitation.email),
       hasExistingAccount: Boolean(existingAccount),
       expiresAt: invitation.expiresAt.toISOString(),
@@ -513,6 +517,7 @@ export class InvitationService {
         workspaceLogoInitials: ws.logoInitials,
         role: inv.role,
         customTag: tagId ? tagById.get(tagId) ?? null : null,
+        customPermissions: normalizeCustomPermissions(inv.customPermissions),
         inviterName: inviter?.name ?? "Workspace Admin",
         inviterTitle: inviter?.title ?? "Team Member",
         expiresAt: inv.expiresAt.toISOString(),

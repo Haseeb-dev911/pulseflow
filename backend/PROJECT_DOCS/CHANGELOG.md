@@ -12,6 +12,10 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
   - Updated `authorize.ts`, `socket.server.ts`, `workspace.service.ts`, `search.service.ts`, `time-entry.service.ts`, and all 13 controllers to check effective permissions rather than raw `role`.
 - **Backend-Driven Workflow Automations (`src/modules/automations/`, `src/modules/tasks/`):**
   - Implemented `DomainEventBus`, 11-operator `evaluateCondition()`, reusable `task`/`notification`/`workflow` actions, atomic `taskService.mutateTaskTags` (`$pull`/`$addToSet`) & `Task.watcherIds`, **23 predefined code-only rules** (Task, Subtask/Dependency, Form, Workspace/Project, Communication + Email hooks, Scheduled sweeps), `AutomationExecutionModel` (`automation_executions` with unique `idempotencyKey` & 30-day TTL), depth/visited-rule loop guard (`MAX_AUTOMATION_DEPTH = 3`), exponential retry + `DEAD_LETTER`, `AutomationSchedulerWorker` (5-min sweeps), and read-only `workspace:manage` endpoints (`GET /automations/catalog`, `GET /automations/executions`).
+- **Post-Implementation Regression Audit & Fixes (`src/modules/time-tracking/`, `src/modules/invitations/`, `vitest.config.ts`):**
+  - Preserved `endedAt: null` on active `toTimeEntryDto` responses and anchored manual `durationMinutes`-only updates to `existing.endedAt` so extending duration slides `startedAt` backward instead of triggering future-timestamp `400` errors.
+  - Added `customPermissions` onto `InvitationPreviewDto` and `PendingUserInvitationDto`.
+  - Bounded Vitest worker concurrency (`maxWorkers: 2`) to eliminate Windows `MongoMemoryReplSet` worker crash (`3221226505`), and added concurrent double-accept, actor/self grant limit, parallel tag mutation, and dead-letter regression tests.
 
 ## [M11] — Phase 2 Advanced Collaboration Modules & Cloudinary Storage (`2026-12-14`)
 - **Cloudinary Storage Diagnostics (`backend/.env`):**

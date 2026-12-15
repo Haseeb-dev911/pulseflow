@@ -496,7 +496,7 @@ export class TimeEntryService {
       }
     } else {
       const nextStartedAt = input.startedAt ?? existing.startedAt;
-      let nextEndedAt = input.endedAt ?? existing.endedAt!;
+      const nextEndedAt = input.endedAt ?? existing.endedAt!;
 
       if (input.startedAt !== undefined || input.endedAt !== undefined) {
         assertValidTimeRange(nextStartedAt, nextEndedAt);
@@ -507,10 +507,13 @@ export class TimeEntryService {
           nextEndedAt
         );
       } else if (input.durationMinutes !== undefined) {
-        nextEndedAt = new Date(
-          nextStartedAt.getTime() + input.durationMinutes * 60000
+        // Anchor completed entries to existing.endedAt so extending duration
+        // slides startedAt backward rather than pushing endedAt into the future.
+        const anchoredStartedAt = new Date(
+          nextEndedAt.getTime() - input.durationMinutes * 60000
         );
-        assertValidTimeRange(nextStartedAt, nextEndedAt);
+        assertValidTimeRange(anchoredStartedAt, nextEndedAt);
+        setFields.startedAt = anchoredStartedAt;
         setFields.endedAt = nextEndedAt;
         setFields.durationMinutes = input.durationMinutes;
       }

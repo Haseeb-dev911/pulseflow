@@ -25,7 +25,7 @@ export interface TimeEntryDto {
   userId: string;
   description: string;
   startedAt: string;
-  endedAt?: string;
+  endedAt?: string | null;
   durationMinutes: number;
   billable: boolean;
   createdAt: string;
@@ -101,13 +101,5 @@ export const TimeEntryModel: Model<TimeEntryDocument> =
   mongoose.model<TimeEntryDocument>("TimeEntry", timeEntrySchema);
 
 export function toTimeEntryDto(doc: unknown): TimeEntryDto {
-  const serialized = serializeDocument<
-    TimeEntryDto & { endedAt?: string | null }
-  >(doc, ["updatedAt"]);
-
-  if (serialized.endedAt === null) {
-    delete serialized.endedAt;
-  }
-
-  return serialized as TimeEntryDto;
+  return serializeDocument<TimeEntryDto>(doc, ["updatedAt"]);
 }

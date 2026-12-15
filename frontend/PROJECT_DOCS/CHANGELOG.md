@@ -17,6 +17,11 @@ All notable verified changes to `pulseflow-web` are recorded here.
 - **Documentation (`frontend/PROJECT_DOCS/phases/PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`):**
   - Added plain-English "Tech Talk" guide covering tags vs RBAC precedence, invitation integrity, schemas/indexes, the 23 backend automation rules, loop/idempotency/retry guarantees, and verification results.
 
+### Fixed
+- **Sidebar Effective Permissions & Invitation Override Preview (`2026-12-16`):**
+  - Updated `useNavigationState()` (`src/features/navigation/hooks/use-navigation-state.ts`) to use `usePermissionCheck()` instead of `can(role, ...)` so sidebar navigation items reflect `customPermissions` (`grant` / `deny`) overrides accurately.
+  - Updated `InvitationPreview`, `AcceptInvitationCard`, and `TimeEntry.endedAt?: string | null` to display granted/restricted permissions prior to invite acceptance and handle explicit `null` active-timer end dates cleanly.
+
 ---
 
 ## [0.6.0] — Advanced Modules: Docs, Goals, Forms & Whiteboards (`2026-12-14`)
