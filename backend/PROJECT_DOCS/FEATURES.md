@@ -21,15 +21,15 @@ Mapped to backend engineering requirements **R1–R8** and corresponding Next.js
 ## R3: Multi-Tenant Workspaces, Memberships, Teams & RBAC
 - Transactional workspace onboarding (`POST /workspaces`) creating Workspace, `OWNER` membership, 4 default `CustomStatus` records, default/custom `initialSpace` & `initialList`, and `hasCompletedOnboarding: true`.
 - `GET /workspaces/:workspaceId/snapshot` hydrating visible spaces, folders, lists, tasks, statuses, custom fields, user notifications, docs, goals, forms, dashboards, members (with `UserSummaryDto` + derived `teamIds`), teams, and recent comments.
-- Exact 5-role, 37-permission RBAC matrix (`OWNER`, `ADMIN`, `MANAGER`, `MEMBER`, `GUEST`).
+- Exact 5-role, 37-permission RBAC matrix (`OWNER`, `ADMIN`, `MANAGER`, `MEMBER`, `GUEST`) plus workspace-scoped **Custom Member Tags** (`member_tags`) and per-member/per-invitation **`customPermissions: { grant, deny }`** overrides enforced identically across REST APIs, `/snapshot`, `/search`, Socket.IO, and workflow guardrails.
 - Protected `OWNER` invariants + atomic `POST /workspaces/:workspaceId/transfer-ownership` + cascading `DELETE /workspaces/:workspaceId`.
 - Team CRUD (`GET/POST/PATCH/DELETE /teams`) enforcing active workspace membership on `leadId` and `memberIds`.
 
 ## R4: Workspace Invitations (`/api/v1/invitations`, `/api/v1/workspaces/:id/invitations`)
-- Single-use SHA-256 token invitations (`ADMIN | MANAGER | MEMBER | GUEST`) with 7-day expiry and `409 ALREADY_MEMBER` protection.
+- Single-use SHA-256 token invitations (`ADMIN | MANAGER | MEMBER | GUEST`) with optional `customTagId` + `customPermissions: { grant, deny }`, 7-day expiry, and `409 ALREADY_MEMBER` protection.
 - Branded Nodemailer HTML invitation email + `WORKSPACE_INVITE` in-app notification for existing users.
 - Public `GET /invitations/preview`, authenticated `GET /invitations/pending`.
-- Dual-path `POST /invitations/accept` (new user account creation with `409 EMAIL_EXISTS` guard vs existing authenticated user email-match guard), `POST /invitations/decline`, `POST /:id/resend` (token rotation), and `DELETE /:id` (revoke).
+- Dual-path `POST /invitations/accept` (preserving assigned `customTagId` and `customPermissions` without allowing invitee escalation; new user account creation with `409 EMAIL_EXISTS` guard vs existing authenticated user email-match guard), `POST /invitations/decline`, `POST /:id/resend` (token rotation), and `DELETE /:id` (revoke).
 
 ## R5: Hierarchy, Tasks, Dependencies, Comments & Attachments
 - **Spaces:** Public/private ACL (`isPrivate`), archive/restore, cascade delete, member add/remove (retaining >= 1 member in private spaces).
@@ -46,6 +46,7 @@ Mapped to backend engineering requirements **R1–R8** and corresponding Next.js
 - **Activity Logs:** Append-only immutable audit feed with Mongoose mutation-blocking hooks.
 - **Dashboards:** Shared/personal dashboards + 7 widget types + space/list cross-tenant validation + live `GET /dashboards/analytics` KPI/velocity/workload aggregation.
 - **Documents, Goals & Forms:** Hierarchical Docs, OKR Goals with Key Results & linked tasks, Intake Forms with dynamic validation & atomic `FormSubmission -> Task` creation, and cross-module ACL-filtered `GET /search`.
+- **Backend-Driven Workflow Automations (`src/modules/automations/`):** Centralized `DomainEventBus`, 11-operator condition evaluator, reusable task/notification/workflow action handlers, **23 code-defined rules** across task, subtask/dependency, form, workspace/project, communication, and scheduled time-based categories, MongoDB idempotency + loop-depth/visited-rule guards, exponential retry/dead-letter handling, 5-minute background `AutomationSchedulerWorker`, and read-only admin visibility (`/automations/catalog`, `/automations/executions`).
 
 ## R7: Automated Verification Suite (`backend/tests/`)
 - 15 test suites (78 total tests) covering unit, integration, security, and 3 full E2E scenarios using `MongoMemoryReplSet` + Supertest.

@@ -6,6 +6,11 @@ import { registerTenantResolvers } from "../shared/context/tenant-resolver.js";
 import { sendSuccess } from "../shared/utils/response.js";
 import { activityLogsRouter } from "./activity-logs/activity-log.routes.js";
 import { recordActivity } from "./activity-logs/activity-log.service.js";
+import {
+  automationsRouter,
+  cleanupWorkspaceAutomations,
+  initAutomationModule,
+} from "./automations/automation.module.js";
 import { AttachmentModel } from "./attachments/attachment.model.js";
 import {
   taskAttachmentsRouter,
@@ -53,6 +58,8 @@ import { listsRouter } from "./lists/list.routes.js";
 import { toMembershipContextData } from "./memberships/membership.model.js";
 import { membershipRepository } from "./memberships/membership.repository.js";
 import { membersRouter } from "./memberships/membership.routes.js";
+import { memberTagRepository } from "./member-tags/member-tag.repository.js";
+import { memberTagsRouter } from "./member-tags/member-tag.routes.js";
 import { toNotificationDto } from "./notifications/notification.model.js";
 import { notificationRepository } from "./notifications/notification.repository.js";
 import { notificationsRouter } from "./notifications/notification.routes.js";
@@ -303,11 +310,14 @@ export function ensureModulesInitialized(): void {
         goalRepository.deleteAllInWorkspace(workspaceId, session),
         formRepository.deleteAllInWorkspace(workspaceId, session),
         whiteboardRepository.deleteAllInWorkspace(workspaceId, session),
+        memberTagRepository.deleteAllInWorkspace(workspaceId, session),
+        cleanupWorkspaceAutomations(workspaceId),
         TeamModel.deleteMany({ workspaceId }, opts).exec(),
       ]);
     },
   });
 
+  initAutomationModule();
   initialized = true;
 }
 
@@ -335,6 +345,7 @@ apiV1Router.use("/users", usersRouter);
 apiV1Router.use("/invitations", userInvitationsRouter);
 apiV1Router.use("/workspaces", workspacesRouter);
 apiV1Router.use("/workspaces/:workspaceId/members", membersRouter);
+apiV1Router.use("/workspaces/:workspaceId/member-tags", memberTagsRouter);
 apiV1Router.use("/workspaces/:workspaceId/invitations", workspaceInvitationsRouter);
 apiV1Router.use("/workspaces/:workspaceId/teams", teamsRouter);
 apiV1Router.use("/workspaces/:workspaceId/spaces", spacesRouter);
@@ -374,6 +385,7 @@ apiV1Router.use("/workspaces/:workspaceId/goals", goalsRouter);
 apiV1Router.use("/workspaces/:workspaceId/forms", formsRouter);
 apiV1Router.use("/public/forms", publicFormsRouter);
 apiV1Router.use("/workspaces/:workspaceId/whiteboards", whiteboardsRouter);
+apiV1Router.use("/workspaces/:workspaceId/automations", automationsRouter);
 apiV1Router.use("/workspaces/:workspaceId/search", searchRouter);
 
 export default apiV1Router;

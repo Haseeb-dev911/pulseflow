@@ -4,6 +4,21 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [0.7.0] — Custom Member Tags, Granular Permissions & Backend Automations (`2026-12-16`)
+
+### Added
+- **People, Custom Tags & Granular Access (`src/app/(app)/people/page.tsx`, `src/features/people/components/`):**
+  - Added `MemberTagsSection` for workspace-scoped tag CRUD (plus presets for Developer, Designer, QA Engineer, Project Lead, Finance, Marketing), tag filtering, and separate Role vs Tag badges.
+  - Added `InviteMemberDialog`, `MemberAccessDialog`, and `PermissionMatrixEditor` allowing Admins/Owners to assign Role + optional Custom Tag + granular `grant`/`deny` overrides with live effective-permission computation and locked guardrails.
+- **Effective Permission Resolution (`src/features/permissions/`, `src/features/workspace/`):**
+  - Mirrored `resolveEffectivePermissions()` and permission policy invariants across `permissions.ts`, `use-permission.ts`, `useWorkspaceStore`, `member-tag-service.ts`, and `AcceptInvitationCard`.
+- **Read-Only Backend Automation Activity Monitor (`src/features/settings/components/automation-activity-panel.tsx`, `src/app/(app)/settings/page.tsx`):**
+  - Added `workspace:manage`-gated read-only monitor showing active backend rule counts and recent execution/retry/dead-letter outcomes with zero rule-builder UI.
+- **Documentation (`frontend/PROJECT_DOCS/phases/PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`):**
+  - Added plain-English "Tech Talk" guide covering tags vs RBAC precedence, invitation integrity, schemas/indexes, the 23 backend automation rules, loop/idempotency/retry guarantees, and verification results.
+
+---
+
 ## [0.6.0] — Advanced Modules: Docs, Goals, Forms & Whiteboards (`2026-12-14`)
 
 ### Added

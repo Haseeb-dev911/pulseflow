@@ -1,5 +1,8 @@
 import mongoose, { type ClientSession } from "mongoose";
-import type { Role } from "../../shared/constants/rbac.js";
+import type {
+  CustomPermissionOverrides,
+  Role,
+} from "../../shared/constants/rbac.js";
 import type { MemberInviteStatus } from "../../shared/types/common.js";
 import { isValidObjectId } from "../../middleware/validate.js";
 import {
@@ -11,6 +14,8 @@ export interface CreateMembershipInput {
   workspaceId: string;
   userId: string;
   role: Role;
+  customTagId?: string | null;
+  customPermissions?: CustomPermissionOverrides;
   inviteStatus?: MemberInviteStatus;
   invitedById?: string;
   joinedAt?: Date;
@@ -137,6 +142,8 @@ export class MembershipRepository {
           workspaceId: input.workspaceId,
           userId: input.userId,
           role: input.role,
+          customTagId: input.customTagId ?? null,
+          customPermissions: input.customPermissions ?? { grant: [], deny: [] },
           inviteStatus: input.inviteStatus ?? "ACTIVE",
           invitedById: input.invitedById,
           joinedAt: input.joinedAt ?? new Date(),
@@ -160,6 +167,13 @@ export class MembershipRepository {
     if (existing) {
       const wasAlreadyActive = existing.inviteStatus === "ACTIVE";
       existing.role = input.role;
+      existing.customTagId = input.customTagId
+        ? new mongoose.Types.ObjectId(input.customTagId)
+        : null;
+      existing.customPermissions = input.customPermissions ?? {
+        grant: [],
+        deny: [],
+      };
       existing.inviteStatus = "ACTIVE";
       if (input.invitedById) {
         existing.invitedById = new mongoose.Types.ObjectId(input.invitedById);
@@ -180,7 +194,7 @@ export class MembershipRepository {
 
   async updateById(
     membershipId: string,
-    update: Partial<Pick<IWorkspaceMembershipUpdate, "role" | "inviteStatus">>,
+    update: Partial<IWorkspaceMembershipUpdate>,
     session?: ClientSession
   ): Promise<WorkspaceMembershipDocument | null> {
     const query = WorkspaceMembershipModel.findByIdAndUpdate(
@@ -204,6 +218,8 @@ export class MembershipRepository {
 
 interface IWorkspaceMembershipUpdate {
   role: Role;
+  customTagId: string | null;
+  customPermissions: CustomPermissionOverrides;
   inviteStatus: MemberInviteStatus;
 }
 

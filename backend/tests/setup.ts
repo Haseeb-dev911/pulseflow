@@ -20,6 +20,7 @@ import {
   MemoryCacheProvider,
 } from "../src/infrastructure/cache/index.js";
 import { clearTestEmailOutbox } from "../src/infrastructure/email/email.service.js";
+import { domainEventBus } from "../src/modules/automations/events/domain-event-bus.js";
 
 let replSet: MongoMemoryReplSet | null = null;
 
@@ -40,6 +41,7 @@ beforeAll(async () => {
 }, 60000);
 
 beforeEach(async () => {
+  await domainEventBus.flushAll();
   clearTestEmailOutbox();
 
   const cache = getCacheProvider();
@@ -58,6 +60,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  await domainEventBus.flushAll();
   await disconnectDatabase();
   if (replSet) {
     await replSet.stop();

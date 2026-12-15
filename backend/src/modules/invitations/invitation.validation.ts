@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { objectIdSchema } from "../../middleware/validate.js";
 import { INVITABLE_ROLES } from "../../shared/constants/rbac.js";
+import { customPermissionsSchema } from "../memberships/membership.validation.js";
 
 export const invitationParamsSchema = z.object({
   workspaceId: objectIdSchema,
@@ -12,6 +13,10 @@ export const createInvitationSchema = z
     email: z.string().trim().email("Enter a valid email address."),
     role: z.enum(INVITABLE_ROLES),
     teamIds: z.array(objectIdSchema).max(20).optional().default([]),
+    customTagId: objectIdSchema.nullable().optional().default(null),
+    customPermissions: customPermissionsSchema
+      .optional()
+      .default({ grant: [], deny: [] }),
   })
   .strict();
 

@@ -1,10 +1,20 @@
 import { getCacheProvider } from "../../infrastructure/cache/index.js";
-import { hasPermission, type Role } from "../../shared/constants/rbac.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
+import {
+  hasPermission,
+  type RbacSubject,
+  type Role,
+} from "../../shared/constants/rbac.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { generateRandomToken } from "../../shared/utils/crypto.js";
 import { generateInitials, slugify } from "../../shared/utils/slug.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { invitationRepository } from "../invitations/invitation.repository.js";
+import {
+  toMemberTagDto,
+  type MemberTagDto,
+} from "../member-tags/member-tag.model.js";
+import { memberTagRepository } from "../member-tags/member-tag.repository.js";
 import {
   toMembershipDto,
   type WorkspaceMembershipDto,
@@ -154,6 +164,18 @@ export class WorkspaceService {
       };
     });
 
+    domainEventBus.publish({
+      type: "workspace.created",
+      eventId: `workspace.created:${created.workspace.id}`,
+      workspaceId: created.workspace.id,
+      actorId: userId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        workspaceName: created.workspace.name,
+        ownerId: userId,
+      },
+    });
+
     return created;
   }
 
@@ -168,22 +190,30 @@ export class WorkspaceService {
   async getWorkspaceSnapshot(
     workspaceId: string,
     userId: string,
-    role: Role
+    subject: RbacSubject
   ): Promise<Record<string, unknown>> {
     const workspace = await workspaceRepository.findActiveById(workspaceId);
     if (!workspace) {
       throw AppError.notFound("Workspace not found.");
     }
 
-    const [memberships, teams, snapshotData] = await Promise.all([
+    const [memberships, teams, memberTagsDocs, snapshotData] = await Promise.all([
       membershipRepository.findAllActiveInWorkspace(workspaceId),
       teamRepository.findAllInWorkspace(workspaceId),
+      memberTagRepository.findAllInWorkspace(workspaceId),
       getWorkspaceHooks().getWorkspaceSnapshotData({
         workspaceId,
         userId,
-        canManageWorkspace: hasPermission(role, "workspace:manage"),
+        canManageWorkspace: hasPermission(subject, "workspace:manage"),
       }),
     ]);
+
+    const memberTags: MemberTagDto[] = memberTagsDocs.map((tag) =>
+      toMemberTagDto(tag)
+    );
+    const tagById = new Map<string, MemberTagDto>(
+      memberTags.map((tag) => [tag.id, tag])
+    );
 
     const userIds = memberships.map((m) => m.userId.toString());
     const users = await userRepository.findByIds(userIds);
@@ -214,8 +244,15 @@ export class WorkspaceService {
     const members: MemberWithUserDto[] = memberships.map((membership) => {
       const uid = membership.userId.toString();
       const teamIds = Array.from(teamIdsByUserId.get(uid) ?? []);
+      const tagId = membership.customTagId
+        ? membership.customTagId.toString()
+        : null;
       return {
-        ...toMembershipDto(membership, teamIds),
+        ...toMembershipDto(
+          membership,
+          teamIds,
+          tagId ? tagById.get(tagId) ?? null : null
+        ),
         user: userSummaryById.get(uid),
       };
     });
@@ -223,6 +260,7 @@ export class WorkspaceService {
     return {
       workspace: toWorkspaceDto(workspace),
       members,
+      memberTags,
       teams: teams.map((team) => toTeamDto(team)),
       ...snapshotData,
     };

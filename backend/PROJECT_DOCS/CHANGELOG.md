@@ -4,6 +4,15 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [M12] — Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations (`2026-12-16`)
+- **Custom Member Tags (`src/modules/member-tags/`):**
+  - Added workspace-scoped `MemberTagModel` (`member_tags`), CRUD endpoints (`/member-tags`), and transactional cleanup on tag deletion clearing `customTagId` across `workspace_memberships` and pending `workspace_invitations`. Tags act strictly as organizational metadata and grant zero permissions.
+- **Granular Per-Member Permission Overrides (`src/shared/constants/rbac.ts`, `src/modules/memberships/`, `src/modules/invitations/`, `src/middleware/authorize.ts`):**
+  - Added `customPermissions: { grant, deny }` on `WorkspaceMembership` and `WorkspaceInvitation`, `resolveEffectivePermissions(subject)`, and `validateAndNormalizeCustomPermissions()` guardrails (`OWNER` immutable, `workspace:delete` Owner-only, elevated management perms blocked for `MEMBER`/`GUEST`, `workspace:view` non-deniable, no self-escalation, invitation accept cannot modify overrides).
+  - Updated `authorize.ts`, `socket.server.ts`, `workspace.service.ts`, `search.service.ts`, `time-entry.service.ts`, and all 13 controllers to check effective permissions rather than raw `role`.
+- **Backend-Driven Workflow Automations (`src/modules/automations/`, `src/modules/tasks/`):**
+  - Implemented `DomainEventBus`, 11-operator `evaluateCondition()`, reusable `task`/`notification`/`workflow` actions, atomic `taskService.mutateTaskTags` (`$pull`/`$addToSet`) & `Task.watcherIds`, **23 predefined code-only rules** (Task, Subtask/Dependency, Form, Workspace/Project, Communication + Email hooks, Scheduled sweeps), `AutomationExecutionModel` (`automation_executions` with unique `idempotencyKey` & 30-day TTL), depth/visited-rule loop guard (`MAX_AUTOMATION_DEPTH = 3`), exponential retry + `DEAD_LETTER`, `AutomationSchedulerWorker` (5-min sweeps), and read-only `workspace:manage` endpoints (`GET /automations/catalog`, `GET /automations/executions`).
+
 ## [M11] — Phase 2 Advanced Collaboration Modules & Cloudinary Storage (`2026-12-14`)
 - **Cloudinary Storage Diagnostics (`backend/.env`):**
   - Removed duplicate blank `CLOUDINARY_CLOUD_NAME=`, `CLOUDINARY_API_KEY=`, and `CLOUDINARY_API_SECRET=` keys and switched `STORAGE_PROVIDER=cloudinary`; verified live upload/stream/delete against Cloudinary API.

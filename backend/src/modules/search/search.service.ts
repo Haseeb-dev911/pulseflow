@@ -1,4 +1,4 @@
-import { hasPermission, type Role } from "../../shared/constants/rbac.js";
+import { hasPermission, type RbacSubject } from "../../shared/constants/rbac.js";
 import { toDocumentDto, type DocumentDto } from "../documents/document.model.js";
 import { DocumentModel } from "../documents/document.model.js";
 import { toFolderDto, type FolderDto } from "../folders/folder.model.js";
@@ -42,7 +42,7 @@ export class SearchService {
   async searchWorkspace(
     workspaceId: string,
     userId: string,
-    role: Role,
+    subject: RbacSubject,
     queryInput: SearchQueryDto
   ): Promise<WorkspaceSearchResult> {
     const term = queryInput.q.trim();
@@ -61,11 +61,11 @@ export class SearchService {
     }
 
     const regex = new RegExp(escapeRegex(term), "i");
-    const canManageWorkspace = hasPermission(role, "workspace:manage");
-    const canViewSpaces = hasPermission(role, "space:view");
-    const canViewTasks = hasPermission(role, "task:view");
-    const canViewDocs = hasPermission(role, "doc:view");
-    const canViewMembers = hasPermission(role, "member:view");
+    const canManageWorkspace = hasPermission(subject, "workspace:manage");
+    const canViewSpaces = hasPermission(subject, "space:view");
+    const canViewTasks = hasPermission(subject, "task:view");
+    const canViewDocs = hasPermission(subject, "doc:view");
+    const canViewMembers = hasPermission(subject, "member:view");
 
     const allSpaces = await spaceRepository.findAllInWorkspace(workspaceId);
     const visibleSpaces = allSpaces.filter((space) =>

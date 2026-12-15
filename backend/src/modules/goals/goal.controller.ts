@@ -24,7 +24,7 @@ export async function listGoalsController(
   try {
     const query = getValidatedQuery<ListGoalsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const goals = await goalService.listGoals(
@@ -47,7 +47,7 @@ export async function getGoalController(
   try {
     const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const goal = await goalService.getGoalById(
@@ -70,7 +70,7 @@ export async function createGoalController(
   try {
     const body = getValidatedBody<CreateGoalDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const goal = await goalService.createGoal(
@@ -94,7 +94,7 @@ export async function updateGoalController(
     const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
     const body = getValidatedBody<UpdateGoalDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const goal = await goalService.updateGoal(
@@ -119,10 +119,10 @@ export async function updateGoalTargetProgressController(
     const { goalId, targetId } = getValidatedParams<GoalTargetParamsDto>(req);
     const body = getValidatedBody<UpdateGoalTargetProgressDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
-    const canManageGoals = hasPermission(req.membership!.role, "goal:manage");
+    const canManageGoals = hasPermission(req.membership!, "goal:manage");
     const goal = await goalService.updateTargetProgress(
       req.workspace!.id,
       req.user!.id,
@@ -146,7 +146,7 @@ export async function listGoalHistoryController(
   try {
     const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const history = await goalService.listGoalHistory(
@@ -169,7 +169,7 @@ export async function deleteGoalController(
   try {
     const { goalId } = getValidatedParams<GoalItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await goalService.deleteGoal(

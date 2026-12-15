@@ -20,8 +20,20 @@ PulseFlow implements **workspace-scoped RBAC** with **5 roles** and **37 granula
   1. Validates `:workspaceId` format (`24-hex` ObjectId, else `400 VALIDATION_ERROR`).
   2. Loads `Workspace` and verifies `!workspace.isArchived` (else `404`).
   3. Queries `WorkspaceMembership` for `{ workspaceId, userId: req.user.id, inviteStatus: "ACTIVE" }` (else `403`).
-  4. Attaches `req.workspace` and `req.membership`.
-- `authorize.ts` enforces `requirePermission(...perms)`, `requireAnyPermission(...perms)`, or `requireWorkspaceOwner()` against `req.membership.role`.
+  4. Attaches `req.workspace` and `req.membership` (including `role`, `customTagId`, and `customPermissions: { grant, deny }`).
+- `authorize.ts` enforces `requirePermission(...perms)`, `requireAnyPermission(...perms)`, or `requireWorkspaceOwner()` against the full `req.membership` (`RbacSubject`) via `resolveEffectivePermissions(...)`.
+
+### Custom Member Tags & Effective Permission Precedence (`src/shared/constants/rbac.ts`, `src/modules/memberships/permission-policy.ts`)
+- **Custom Member Tags (`member_tags`):** Organizational workspace-scoped labels (e.g., Developer, Designer, QA Engineer, Project Lead, Finance, Marketing). Tags **never** grant or revoke permissions—they are purely descriptive metadata (`customTagId`).
+- **Effective Permission Formula:**
+  `effective = (ROLE_PERMISSIONS[role] ∪ customPermissions.grant) \ customPermissions.deny`
+  (while removing `workspace:delete` for any non-`OWNER` and guaranteeing `OWNER` immutably holds all 37 permissions).
+- **Guardrails (`validateAndNormalizeCustomPermissions`):**
+  - `OWNER` memberships/invitations cannot hold custom overrides.
+  - `workspace:delete` is strictly reserved for `OWNER`.
+  - Elevated management permissions (`workspace:manage`, `member:manage`, `settings:manage`) cannot be granted to `MEMBER` or `GUEST`.
+  - Baseline `workspace:view` (`NON_DENIABLE_PERMISSIONS`) cannot be placed in `deny`.
+  - Non-`OWNER` actors cannot grant permissions they do not personally hold, and non-`OWNER` members cannot edit their own `customPermissions`.
 
 ---
 

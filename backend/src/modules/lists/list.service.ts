@@ -3,6 +3,7 @@ import { invalidateWorkspaceCache } from "../../infrastructure/cache/index.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { customStatusRepository } from "../custom-statuses/custom-status.repository.js";
 import { folderRepository } from "../folders/folder.repository.js";
 import {
@@ -202,6 +203,20 @@ export class ListService {
       metadata: {
         spaceId,
         ...(resolvedFolderId ? { folderId: resolvedFolderId } : {}),
+      },
+    });
+
+    domainEventBus.publish({
+      type: "list.created",
+      eventId: `list.created:${created._id.toString()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        listId: created._id.toString(),
+        spaceId,
+        folderId: resolvedFolderId,
+        name: created.name,
       },
     });
 

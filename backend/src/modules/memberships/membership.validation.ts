@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { objectIdSchema } from "../../middleware/validate.js";
-import { ALL_ROLES } from "../../shared/constants/rbac.js";
+import { ALL_PERMISSIONS, ALL_ROLES } from "../../shared/constants/rbac.js";
+
+export const customPermissionsSchema = z
+  .object({
+    grant: z.array(z.enum(ALL_PERMISSIONS)).max(ALL_PERMISSIONS.length).default([]),
+    deny: z.array(z.enum(ALL_PERMISSIONS)).max(ALL_PERMISSIONS.length).default([]),
+  })
+  .strict();
 
 export const memberParamsSchema = z.object({
   workspaceId: objectIdSchema,
@@ -19,12 +26,19 @@ export const updateMemberSchema = z
   .object({
     role: z.enum(ALL_ROLES).optional(),
     inviteStatus: z.enum(["ACTIVE", "DEACTIVATED"]).optional(),
+    customTagId: objectIdSchema.nullable().optional(),
+    customPermissions: customPermissionsSchema.optional(),
   })
   .strict()
   .refine(
-    (data) => data.role !== undefined || data.inviteStatus !== undefined,
+    (data) =>
+      data.role !== undefined ||
+      data.inviteStatus !== undefined ||
+      data.customTagId !== undefined ||
+      data.customPermissions !== undefined,
     {
-      message: "Provide at least role or inviteStatus to update.",
+      message:
+        "Provide at least role, inviteStatus, customTagId, or customPermissions to update.",
     }
   );
 

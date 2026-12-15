@@ -14,7 +14,7 @@ export async function searchWorkspaceController(
     const results = await searchService.searchWorkspace(
       req.workspace!.id,
       req.user!.id,
-      req.membership!.role,
+      req.membership!,
       query
     );
     sendSuccess(res, results, "Search completed successfully.");

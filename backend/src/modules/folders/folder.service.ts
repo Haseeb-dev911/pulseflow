@@ -3,6 +3,7 @@ import { invalidateWorkspaceCache } from "../../infrastructure/cache/index.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import {
   assertSpaceAccess,
   getVisibleSpaceIds,
@@ -152,6 +153,19 @@ export class FolderService {
       entityId: created._id.toString(),
       summary: `Created folder "${created.name}"`,
       metadata: { spaceId },
+    });
+
+    domainEventBus.publish({
+      type: "folder.created",
+      eventId: `folder.created:${created._id.toString()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        folderId: created._id.toString(),
+        spaceId,
+        name: created.name,
+      },
     });
 
     return toFolderDto(created);

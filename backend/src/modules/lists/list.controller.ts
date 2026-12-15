@@ -25,7 +25,7 @@ export async function listListsController(
     const params = getValidatedParams<ListCollectionParamsDto>(req);
     const query = getValidatedQuery<ListListsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -77,7 +77,7 @@ export async function createListController(
     }
 
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const list = await listService.createList(
@@ -102,7 +102,7 @@ export async function updateListController(
     const { listId, spaceId } = getValidatedParams<ListItemParamsDto>(req);
     const body = getValidatedBody<UpdateListDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const list = await listService.updateList(
@@ -127,7 +127,7 @@ export async function archiveListController(
   try {
     const { listId, spaceId } = getValidatedParams<ListItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const list = await listService.archiveList(
@@ -151,7 +151,7 @@ export async function restoreListController(
   try {
     const { listId, spaceId } = getValidatedParams<ListItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const list = await listService.restoreList(
@@ -175,7 +175,7 @@ export async function deleteListController(
   try {
     const { listId, spaceId } = getValidatedParams<ListItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await listService.deleteList(

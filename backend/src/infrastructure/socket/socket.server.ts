@@ -305,12 +305,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             payload.workspaceId,
             userId
           );
-          if (!membership || !hasPermission(membership.role, "doc:view")) {
+          if (!membership || !hasPermission(membership, "doc:view")) {
             ack?.({ success: false, message: "Permission denied." });
             return;
           }
           const canManageWorkspace = hasPermission(
-            membership.role,
+            membership,
             "workspace:manage"
           );
           await documentService.assertCanAccessDocById(
@@ -364,7 +364,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             payload.workspaceId,
             userId
           );
-          if (!membership || !hasPermission(membership.role, "doc:edit")) {
+          if (!membership || !hasPermission(membership, "doc:edit")) {
             return;
           }
           socket.to(docRoomChannel(payload.docId)).emit("doc:synced", {
@@ -406,12 +406,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             payload.workspaceId,
             userId
           );
-          if (!membership || !hasPermission(membership.role, "doc:view")) {
+          if (!membership || !hasPermission(membership, "doc:view")) {
             ack?.({ success: false, message: "Permission denied." });
             return;
           }
           const canManageWorkspace = hasPermission(
-            membership.role,
+            membership,
             "workspace:manage"
           );
           await whiteboardService.assertCanAccessBoardById(

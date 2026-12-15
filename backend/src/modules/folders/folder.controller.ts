@@ -26,7 +26,7 @@ export async function listFoldersController(
     const params = getValidatedParams<FolderCollectionParamsDto>(req);
     const query = getValidatedQuery<ListFoldersQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
 
@@ -74,7 +74,7 @@ export async function createFolderController(
     }
 
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const folder = await folderService.createFolder(
@@ -99,7 +99,7 @@ export async function updateFolderController(
     const { folderId, spaceId } = getValidatedParams<FolderItemParamsDto>(req);
     const body = getValidatedBody<UpdateFolderDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const folder = await folderService.updateFolder(
@@ -124,7 +124,7 @@ export async function archiveFolderController(
   try {
     const { folderId, spaceId } = getValidatedParams<FolderItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const folder = await folderService.archiveFolder(
@@ -148,7 +148,7 @@ export async function restoreFolderController(
   try {
     const { folderId, spaceId } = getValidatedParams<FolderItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const folder = await folderService.restoreFolder(
@@ -173,7 +173,7 @@ export async function deleteFolderController(
     const { folderId, spaceId } = getValidatedParams<FolderItemParamsDto>(req);
     const { deleteLists } = getValidatedQuery<DeleteFolderQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await folderService.deleteFolder(

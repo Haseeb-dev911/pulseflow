@@ -8,7 +8,8 @@ import type { ChatMessage, ChatRoom } from "@/features/workspace/services/chat-s
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { API_BASE_URL, apiClient } from "@/lib/api-client";
 import { disconnectSocketClient, getSocketClient } from "@/lib/socket-client";
-import type { Document, Form, Goal, Notification, Task, TimeEntry } from "@/types";
+import type { Document, Form, Goal, Notification, Task, TimeEntry, WorkspaceMember } from "@/types";
+import type { MemberTag } from "@/types/workspace";
 
 export function SocketSyncProvider() {
   const user = useAuthStore((state) => state.user);
@@ -57,6 +58,15 @@ export function SocketSyncProvider() {
   );
   const removeFormFromSocket = useWorkspaceStore(
     (state) => state.removeFormFromSocket
+  );
+  const upsertMemberFromSocket = useWorkspaceStore(
+    (state) => state.upsertMemberFromSocket
+  );
+  const upsertMemberTagFromSocket = useWorkspaceStore(
+    (state) => state.upsertMemberTagFromSocket
+  );
+  const removeMemberTagFromSocket = useWorkspaceStore(
+    (state) => state.removeMemberTagFromSocket
   );
 
   // Hydrate any running timer from DB on mount / workspace change
@@ -268,6 +278,18 @@ export function SocketSyncProvider() {
       }
     };
 
+    const handleMemberUpdated = (payload: { member?: WorkspaceMember }) => {
+      if (payload?.member) upsertMemberFromSocket(payload.member);
+    };
+
+    const handleMemberTagUpsert = (payload: { tag?: MemberTag }) => {
+      if (payload?.tag) upsertMemberTagFromSocket(payload.tag);
+    };
+
+    const handleMemberTagDeleted = (payload: { tagId?: string }) => {
+      if (payload?.tagId) removeMemberTagFromSocket(payload.tagId);
+    };
+
     socket.on("connect", handleConnect);
     socket.on("task:created", handleTaskCreated);
     socket.on("task:updated", handleTaskUpdated);
@@ -291,6 +313,10 @@ export function SocketSyncProvider() {
     socket.on("form:updated", handleFormUpsert);
     socket.on("form:deleted", handleFormDeleted);
     socket.on("form:submission", handleFormSubmission);
+    socket.on("member:updated", handleMemberUpdated);
+    socket.on("memberTag:created", handleMemberTagUpsert);
+    socket.on("memberTag:updated", handleMemberTagUpsert);
+    socket.on("memberTag:deleted", handleMemberTagDeleted);
 
     if (socket.connected && activeWorkspaceId) {
       socket.emit("workspace:join", activeWorkspaceId);
@@ -320,6 +346,10 @@ export function SocketSyncProvider() {
       socket.off("form:updated", handleFormUpsert);
       socket.off("form:deleted", handleFormDeleted);
       socket.off("form:submission", handleFormSubmission);
+      socket.off("member:updated", handleMemberUpdated);
+      socket.off("memberTag:created", handleMemberTagUpsert);
+      socket.off("memberTag:updated", handleMemberTagUpsert);
+      socket.off("memberTag:deleted", handleMemberTagDeleted);
     };
   }, [
     user,
@@ -337,6 +367,9 @@ export function SocketSyncProvider() {
     removeGoalFromSocket,
     upsertFormFromSocket,
     removeFormFromSocket,
+    upsertMemberFromSocket,
+    upsertMemberTagFromSocket,
+    removeMemberTagFromSocket,
   ]);
 
   return null;

@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserMinus,
   UserPlus,
@@ -44,6 +45,9 @@ import {
   ROLE_LABELS,
   usePermission,
 } from "@/features/permissions";
+import { InviteMemberDialog } from "@/features/people/components/invite-member-dialog";
+import { MemberAccessDialog } from "@/features/people/components/member-access-dialog";
+import { MemberTagsSection } from "@/features/people/components/member-tags-section";
 import { HIERARCHY_COLORS } from "@/features/spaces/components/hierarchy-dialogs";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
@@ -84,6 +88,7 @@ export default function PeoplePage() {
     (state) => state.activeWorkspaceId
   );
   const members = useWorkspaceStore((state) => state.members);
+  const memberTags = useWorkspaceStore((state) => state.memberTags);
   const teams = useWorkspaceStore((state) => state.teams);
   const workspaceInvitations = useWorkspaceStore(
     (state) => state.workspaceInvitations
@@ -92,7 +97,6 @@ export default function PeoplePage() {
   const fetchWorkspaceInvitations = useWorkspaceStore(
     (state) => state.fetchWorkspaceInvitations
   );
-  const inviteMember = useWorkspaceStore((state) => state.inviteMember);
   const resendInvitation = useWorkspaceStore((state) => state.resendInvitation);
   const revokeInvitation = useWorkspaceStore((state) => state.revokeInvitation);
   const updateMemberRole = useWorkspaceStore((state) => state.updateMemberRole);
@@ -101,12 +105,11 @@ export default function PeoplePage() {
   const updateTeam = useWorkspaceStore((state) => state.updateTeam);
   const deleteTeam = useWorkspaceStore((state) => state.deleteTeam);
 
-  // Invite modal state
+  // Invite & Member Access modal state
   const [inviteOpen, setInviteOpen] = React.useState(false);
-  const [inviteEmail, setInviteEmail] = React.useState("");
-  const [inviteRole, setInviteRole] = React.useState<InvitableRole>("MEMBER");
-  const [inviteTeamIds, setInviteTeamIds] = React.useState<string[]>([]);
-  const [isInviting, setIsInviting] = React.useState(false);
+  const [accessMember, setAccessMember] = React.useState<WorkspaceMember | null>(
+    null
+  );
 
   // Invitation row action state
   const [busyInvitationId, setBusyInvitationId] = React.useState<string | null>(
@@ -145,38 +148,13 @@ export default function PeoplePage() {
     [workspaceInvitations]
   );
 
+  const tagById = React.useMemo(
+    () => new Map(memberTags.map((t) => [t.id, t])),
+    [memberTags]
+  );
+
   const openInviteModal = () => {
-    setInviteEmail("");
-    setInviteRole("MEMBER");
-    setInviteTeamIds([]);
     setInviteOpen(true);
-  };
-
-  const handleSubmitInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedEmail = inviteEmail.trim().toLowerCase();
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
-      toast.error("Please enter a valid email address.");
-      return;
-    }
-
-    setIsInviting(true);
-    try {
-      await inviteMember({
-        email: trimmedEmail,
-        role: inviteRole,
-        teamIds: inviteTeamIds,
-      });
-      await fetchWorkspaceInvitations().catch(() => undefined);
-      toast.success(`Invitation sent to ${trimmedEmail}`);
-      setInviteOpen(false);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to send invitation."
-      );
-    } finally {
-      setIsInviting(false);
-    }
   };
 
   const handleResendInvitation = async (inv: WorkspaceInvitation) => {
@@ -462,6 +440,9 @@ export default function PeoplePage() {
         )}
       </section>
 
+      {/* Custom Member Tags */}
+      <MemberTagsSection canManageMembers={canManageMembers} />
+
       {/* Pending Invitations Panel (visible to member:invite users) */}
       {canInviteMembers && (
         <section className="rounded-xl border border-border bg-card">
@@ -510,6 +491,31 @@ export default function PeoplePage() {
                         >
                           {ROLE_LABELS[inv.role]}
                         </Badge>
+                        {inv.customTag && (
+                          <Badge variant="secondary" className="gap-1.5 text-[10.5px]">
+                            <span
+                              className="size-2 rounded-full"
+                              style={{ backgroundColor: inv.customTag.color }}
+                            />
+                            <span>{inv.customTag.name}</span>
+                          </Badge>
+                        )}
+                        {((inv.customPermissions?.grant?.length ?? 0) > 0 ||
+                          (inv.customPermissions?.deny?.length ?? 0) > 0) && (
+                          <Badge variant="outline" className="text-[10px]">
+                            {inv.customPermissions?.grant?.length
+                              ? `+${inv.customPermissions.grant.length}`
+                              : ""}
+                            {inv.customPermissions?.grant?.length &&
+                            inv.customPermissions?.deny?.length
+                              ? " / "
+                              : ""}
+                            {inv.customPermissions?.deny?.length
+                              ? `-${inv.customPermissions.deny.length}`
+                              : ""}{" "}
+                            perms
+                          </Badge>
+                        )}
                         <Badge
                           variant={isPending ? "secondary" : "outline"}
                           className="font-mono text-[10px]"
@@ -582,6 +588,11 @@ export default function PeoplePage() {
             const memberTeams = teams.filter((t) =>
               member.teamIds.includes(t.id)
             );
+            const resolvedTag =
+              member.customTag ??
+              (member.customTagId ? tagById.get(member.customTagId) ?? null : null);
+            const grantCount = member.customPermissions?.grant?.length ?? 0;
+            const denyCount = member.customPermissions?.deny?.length ?? 0;
             const isOwner = member.role === "OWNER";
             const isSelf = currentUser?.id === member.userId;
             const isUpdating = updatingMemberId === member.id;
@@ -619,6 +630,30 @@ export default function PeoplePage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pl-11 sm:pl-0">
+                  {resolvedTag && (
+                    <Badge
+                      variant="secondary"
+                      className="gap-1.5 border border-border bg-muted/50 text-[11px]"
+                    >
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: resolvedTag.color }}
+                      />
+                      <span>{resolvedTag.name}</span>
+                    </Badge>
+                  )}
+
+                  {(grantCount > 0 || denyCount > 0) && (
+                    <Badge
+                      variant="outline"
+                      className="border-primary/30 bg-primary/5 text-[10.5px] text-primary"
+                    >
+                      {grantCount > 0 ? `+${grantCount}` : ""}
+                      {grantCount > 0 && denyCount > 0 ? " / " : ""}
+                      {denyCount > 0 ? `-${denyCount}` : ""} perms
+                    </Badge>
+                  )}
+
                   {memberTeams.map((team) => (
                     <Badge
                       key={team.id}
@@ -628,6 +663,18 @@ export default function PeoplePage() {
                       {team.name}
                     </Badge>
                   ))}
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => setAccessMember(member)}
+                  >
+                    <SlidersHorizontal className="size-3" />
+                    <span>
+                      {canManageMembers ? "Access & tag" : "Permissions"}
+                    </span>
+                  </Button>
 
                   {isOwner ? (
                     <Badge
@@ -690,98 +737,16 @@ export default function PeoplePage() {
         </div>
       </section>
 
-      {/* Invite Member Modal */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Invite member</DialogTitle>
-            <DialogDescription>
-              Send an email invitation to join this workspace with an assigned
-              role and optional team memberships.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleSubmitInvite} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-email">Email address</Label>
-              <Input
-                id="invite-email"
-                type="email"
-                placeholder="colleague@company.com"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                required
-              />
-            </div>
+      <InviteMemberDialog open={inviteOpen} onOpenChange={setInviteOpen} />
 
-            <div className="space-y-1.5">
-              <Label>Role</Label>
-              <Select
-                value={inviteRole}
-                onValueChange={(val) => setInviteRole(val as InvitableRole)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {INVITABLE_ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {teams.length > 0 && (
-              <div className="space-y-2">
-                <Label>Assign to teams (optional)</Label>
-                <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-border bg-muted/30 p-3">
-                  {teams.map((team) => {
-                    const checked = inviteTeamIds.includes(team.id);
-                    return (
-                      <label
-                        key={team.id}
-                        className="flex items-center gap-2.5 text-xs cursor-pointer"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={(next) => {
-                            setInviteTeamIds((prev) =>
-                              next
-                                ? [...prev, team.id]
-                                : prev.filter((id) => id !== team.id)
-                            );
-                          }}
-                        />
-                        <span
-                          className="size-2 rounded-full shrink-0"
-                          style={{ backgroundColor: team.color }}
-                        />
-                        <span className="font-medium text-foreground">
-                          {team.name}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setInviteOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isInviting}>
-                {isInviting ? "Sending..." : "Send invitation"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <MemberAccessDialog
+        member={accessMember}
+        onOpenChange={(open) => {
+          if (!open) setAccessMember(null);
+        }}
+        canManageMembers={canManageMembers}
+        isSelf={Boolean(accessMember && currentUser?.id === accessMember.userId)}
+      />
 
       {/* Remove Member Confirmation Modal */}
       <Dialog

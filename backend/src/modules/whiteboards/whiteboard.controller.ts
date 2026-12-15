@@ -28,7 +28,7 @@ export async function listWhiteboardsController(
   try {
     const query = getValidatedQuery<ListWhiteboardsQueryDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const boards = await whiteboardService.listWhiteboards(
@@ -51,7 +51,7 @@ export async function getWhiteboardController(
   try {
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const state = await whiteboardService.getWhiteboardWorkspaceState(
@@ -74,7 +74,7 @@ export async function createWhiteboardController(
   try {
     const body = getValidatedBody<CreateWhiteboardDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const board = await whiteboardService.createWhiteboard(
@@ -98,7 +98,7 @@ export async function updateWhiteboardController(
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const body = getValidatedBody<UpdateWhiteboardDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const board = await whiteboardService.updateWhiteboard(
@@ -122,7 +122,7 @@ export async function deleteWhiteboardController(
   try {
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await whiteboardService.deleteWhiteboard(
@@ -146,7 +146,7 @@ export async function syncWhiteboardObjectsController(
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const body = getValidatedBody<SyncWhiteboardObjectsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const result = await whiteboardService.syncObjects(
@@ -170,7 +170,7 @@ export async function listWhiteboardSnapshotsController(
   try {
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const snapshots = await whiteboardService.listSnapshots(
@@ -194,7 +194,7 @@ export async function createWhiteboardSnapshotController(
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const body = getValidatedBody<CreateWhiteboardSnapshotDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const snapshot = await whiteboardService.createSnapshot(
@@ -219,7 +219,7 @@ export async function restoreWhiteboardSnapshotController(
     const { boardId, snapshotId } =
       getValidatedParams<WhiteboardSnapshotParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const result = await whiteboardService.restoreSnapshot(
@@ -243,7 +243,7 @@ export async function listWhiteboardCommentsController(
   try {
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comments = await whiteboardService.listComments(
@@ -267,7 +267,7 @@ export async function createWhiteboardCommentController(
     const { boardId } = getValidatedParams<WhiteboardItemParamsDto>(req);
     const body = getValidatedBody<CreateWhiteboardCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comment = await whiteboardService.createComment(
@@ -293,7 +293,7 @@ export async function updateWhiteboardCommentController(
       getValidatedParams<WhiteboardCommentParamsDto>(req);
     const body = getValidatedBody<UpdateWhiteboardCommentDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     const comment = await whiteboardService.updateComment(
@@ -319,7 +319,7 @@ export async function deleteWhiteboardCommentController(
     const { boardId, commentId } =
       getValidatedParams<WhiteboardCommentParamsDto>(req);
     const canManageWorkspace = hasPermission(
-      req.membership!.role,
+      req.membership!,
       "workspace:manage"
     );
     await whiteboardService.deleteComment(

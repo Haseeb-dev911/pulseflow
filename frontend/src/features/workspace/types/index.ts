@@ -21,7 +21,7 @@ import type {
   WorkspaceMember,
   WorkspacePlan,
 } from "@/types";
-import type { CommentWithAuthor } from "@/types/workspace";
+import type { CommentWithAuthor, MemberTag } from "@/types/workspace";
 
 export interface CreateWorkspaceInput {
   name: string;
@@ -269,6 +269,7 @@ export interface WorkspaceSnapshot {
   statuses: CustomStatus[];
   customFields: CustomField[];
   members: WorkspaceMember[];
+  memberTags?: MemberTag[];
   teams: Team[];
   notifications: Notification[];
   docs: Document[];

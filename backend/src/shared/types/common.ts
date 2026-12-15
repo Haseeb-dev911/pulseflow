@@ -1,4 +1,7 @@
-import type { Role } from "../constants/rbac.js";
+import type {
+  CustomPermissionOverrides,
+  Role,
+} from "../constants/rbac.js";
 
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberInviteStatus = "ACTIVE" | "PENDING" | "DEACTIVATED";
@@ -35,6 +38,8 @@ export interface MembershipContextData {
   workspaceId: string;
   userId: string;
   role: Role;
+  customTagId?: string | null;
+  customPermissions: CustomPermissionOverrides;
   inviteStatus: MemberInviteStatus;
 }
 

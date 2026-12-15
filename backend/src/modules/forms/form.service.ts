@@ -13,6 +13,7 @@ import { buildPaginationMeta, parsePagination } from "../../shared/utils/paginat
 import { generateInitials } from "../../shared/utils/slug.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
+import { domainEventBus } from "../automations/events/domain-event-bus.js";
 import { customStatusRepository } from "../custom-statuses/custom-status.repository.js";
 import { listRepository } from "../lists/list.repository.js";
 import {
@@ -999,6 +1000,29 @@ export class FormService {
       });
     }
 
+    const answerMap: Record<string, unknown> = {};
+    for (const ans of result.submission.answers) {
+      answerMap[ans.fieldId] = ans.value;
+    }
+    domainEventBus.publish({
+      type: "form.submitted",
+      eventId: `form.submitted:${result.submission.id}`,
+      workspaceId,
+      actorId: params.actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        formId,
+        formTitle: params.form.title,
+        publicSlug: params.form.publicSlug,
+        submissionId: result.submission.id,
+        source: params.source,
+        answers: answerMap,
+        createdTaskId: result.task?.id,
+        listId: params.form.targetListId.toString(),
+        spaceId: params.form.spaceId.toString(),
+      },
+    });
+
     return result;
   }
 
@@ -1292,6 +1316,25 @@ export class FormService {
 
     await invalidateWorkspaceCache(workspaceId);
     emitToWorkspace(workspaceId, "task:created", { task: result.task });
+
+    const convertedAnswerMap: Record<string, unknown> = {};
+    for (const ans of result.submission.answers) {
+      convertedAnswerMap[ans.fieldId] = ans.value;
+    }
+    domainEventBus.publish({
+      type: "form.submission_updated",
+      eventId: `form.submission_updated:${result.submission.id}:${Date.now()}`,
+      workspaceId,
+      actorId,
+      occurredAt: new Date().toISOString(),
+      payload: {
+        formId,
+        submissionId: result.submission.id,
+        convertedTaskId: result.task.id,
+        answers: convertedAnswerMap,
+      },
+    });
+
     return result;
   }
 }

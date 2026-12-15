@@ -1,11 +1,22 @@
 import { getCacheProvider } from "../../infrastructure/cache/index.js";
-import { AppError } from "../../shared/errors/app-error.js";
+import { emitToUser, emitToWorkspace } from "../../infrastructure/socket/socket.server.js";
+import {
+  normalizeCustomPermissions,
+  type CustomPermissionOverrides,
+  type RbacSubject,
+} from "../../shared/constants/rbac.js";
+import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import type { PaginationMeta } from "../../shared/types/api-response.js";
 import {
   buildPaginationMeta,
   parsePagination,
 } from "../../shared/utils/pagination.js";
 import { withTransaction } from "../../shared/utils/transaction.js";
+import {
+  toMemberTagDto,
+  type MemberTagDto,
+} from "../member-tags/member-tag.model.js";
+import { memberTagRepository } from "../member-tags/member-tag.repository.js";
 import { teamRepository } from "../teams/team.repository.js";
 import { toUserSummary, type UserSummaryDto } from "../users/user.model.js";
 import { userRepository } from "../users/user.repository.js";
@@ -21,6 +32,7 @@ import type {
   ListMembersQueryDto,
   UpdateMemberDto,
 } from "./membership.validation.js";
+import { validateAndNormalizeCustomPermissions } from "./permission-policy.js";
 
 export interface HydratedMemberDto extends WorkspaceMembershipDto {
   user?: UserSummaryDto;
@@ -65,11 +77,26 @@ export class MembershipService {
     ]);
 
     const userIds = memberships.map((m) => m.userId.toString());
-    const users = await userRepository.findByIds(userIds);
+    const tagIds = Array.from(
+      new Set(
+        memberships
+          .map((m) => (m.customTagId ? m.customTagId.toString() : null))
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    const [users, tags] = await Promise.all([
+      userRepository.findByIds(userIds),
+      memberTagRepository.findByIdsInWorkspace(workspaceId, tagIds),
+    ]);
     const userSummaryById = new Map<string, UserSummaryDto>();
     for (const u of users) {
       const summary = toUserSummary(u);
       userSummaryById.set(summary.id, summary);
+    }
+    const tagById = new Map<string, MemberTagDto>();
+    for (const tag of tags) {
+      const dto = toMemberTagDto(tag);
+      tagById.set(dto.id, dto);
     }
 
     const teamIdsByUserId = new Map<string, Set<string>>();
@@ -92,8 +119,13 @@ export class MembershipService {
 
     const hydrated: HydratedMemberDto[] = memberships.map((m) => {
       const uid = m.userId.toString();
+      const tagId = m.customTagId ? m.customTagId.toString() : null;
       return {
-        ...toMembershipDto(m, Array.from(teamIdsByUserId.get(uid) ?? [])),
+        ...toMembershipDto(
+          m,
+          Array.from(teamIdsByUserId.get(uid) ?? []),
+          tagId ? tagById.get(tagId) ?? null : null
+        ),
         user: userSummaryById.get(uid),
       };
     });
@@ -108,12 +140,49 @@ export class MembershipService {
     workspaceId: string,
     actorId: string,
     memberId: string,
-    input: UpdateMemberDto
+    input: UpdateMemberDto,
+    actorSubject?: RbacSubject
   ): Promise<HydratedMemberDto> {
     if (input.role === "OWNER") {
       throw AppError.forbidden(
         "Cannot assign OWNER role directly. Use workspace ownership transfer instead."
       );
+    }
+
+    let resolvedActorSubject = actorSubject;
+    if (!resolvedActorSubject) {
+      const actorMembership = await membershipRepository.findActiveMembership(
+        workspaceId,
+        actorId
+      );
+      if (!actorMembership) {
+        throw AppError.forbidden("Active workspace membership is required.");
+      }
+      resolvedActorSubject = {
+        role: actorMembership.role,
+        customPermissions: normalizeCustomPermissions(
+          actorMembership.customPermissions
+        ),
+      };
+    }
+
+    let validatedCustomTag: MemberTagDto | null | undefined;
+    if (input.customTagId !== undefined) {
+      if (input.customTagId === null) {
+        validatedCustomTag = null;
+      } else {
+        const tag = await memberTagRepository.findByIdInWorkspace(
+          workspaceId,
+          input.customTagId
+        );
+        if (!tag) {
+          throw AppError.badRequest(
+            "Selected custom tag does not belong to this workspace.",
+            ErrorCode.CROSS_TENANT_REFERENCE
+          );
+        }
+        validatedCustomTag = toMemberTagDto(tag);
+      }
     }
 
     const nextRole = input.role;
@@ -130,9 +199,40 @@ export class MembershipService {
       }
 
       if (target.role === "OWNER") {
+        if (
+          input.role !== undefined ||
+          input.inviteStatus !== undefined ||
+          input.customPermissions !== undefined
+        ) {
+          throw AppError.forbidden(
+            "Cannot modify or deactivate the workspace owner. Use ownership transfer first."
+          );
+        }
+      }
+
+      if (
+        target.userId.toString() === actorId &&
+        (input.role !== undefined || input.customPermissions !== undefined)
+      ) {
         throw AppError.forbidden(
-          "Cannot modify or deactivate the workspace owner. Use ownership transfer first."
+          "You cannot modify your own workspace role or custom permissions."
         );
+      }
+
+      const effectiveTargetRole = nextRole ?? target.role;
+      let nextCustomPermissions: CustomPermissionOverrides | undefined;
+      if (input.customPermissions !== undefined) {
+        nextCustomPermissions = validateAndNormalizeCustomPermissions({
+          targetRole: effectiveTargetRole,
+          rawOverrides: input.customPermissions,
+          actorSubject: resolvedActorSubject,
+        });
+      } else if (nextRole !== undefined && target.role !== "OWNER") {
+        nextCustomPermissions = validateAndNormalizeCustomPermissions({
+          targetRole: effectiveTargetRole,
+          rawOverrides: normalizeCustomPermissions(target.customPermissions),
+          actorSubject: resolvedActorSubject,
+        });
       }
 
       const wasActive = target.inviteStatus === "ACTIVE";
@@ -143,12 +243,20 @@ export class MembershipService {
       const updateFields: {
         role?: typeof nextRole;
         inviteStatus?: typeof requestedInviteStatus;
+        customTagId?: string | null;
+        customPermissions?: CustomPermissionOverrides;
       } = {};
       if (nextRole !== undefined) {
         updateFields.role = nextRole;
       }
       if (requestedInviteStatus !== undefined) {
         updateFields.inviteStatus = requestedInviteStatus;
+      }
+      if (input.customTagId !== undefined) {
+        updateFields.customTagId = input.customTagId;
+      }
+      if (nextCustomPermissions !== undefined) {
+        updateFields.customPermissions = nextCustomPermissions;
       }
 
       const updated = await membershipRepository.updateById(
@@ -203,10 +311,23 @@ export class MembershipService {
 
     await this.invalidateWorkspaceCache(workspaceId);
 
-    const [user, teams] = await Promise.all([
+    const [user, teams, memberTagDoc] = await Promise.all([
       userRepository.findById(updatedMembership.userId.toString()),
       teamRepository.findAllInWorkspace(workspaceId),
+      validatedCustomTag === undefined && updatedMembership.customTagId
+        ? memberTagRepository.findByIdInWorkspace(
+            workspaceId,
+            updatedMembership.customTagId.toString()
+          )
+        : Promise.resolve(null),
     ]);
+
+    const resolvedTag =
+      validatedCustomTag !== undefined
+        ? validatedCustomTag
+        : memberTagDoc
+          ? toMemberTagDto(memberTagDoc)
+          : null;
 
     const uid = updatedMembership.userId.toString();
     const teamIds = teams
@@ -217,10 +338,21 @@ export class MembershipService {
       )
       .map((t) => t._id.toString());
 
-    return {
-      ...toMembershipDto(updatedMembership, teamIds),
+    const dto: HydratedMemberDto = {
+      ...toMembershipDto(updatedMembership, teamIds, resolvedTag),
       user: user ? toUserSummary(user) : undefined,
     };
+
+    emitToWorkspace(workspaceId, "member:updated", {
+      workspaceId,
+      member: dto,
+    });
+    emitToUser(uid, "member:updated", {
+      workspaceId,
+      member: dto,
+    });
+
+    return dto;
   }
 
   async removeMember(

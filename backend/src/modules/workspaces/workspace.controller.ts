@@ -57,7 +57,7 @@ export async function getWorkspaceSnapshotController(
     const snapshot = await workspaceService.getWorkspaceSnapshot(
       req.workspace!.id,
       req.user!.id,
-      req.membership!.role
+      req.membership!
     );
     sendSuccess(res, snapshot, "Workspace snapshot retrieved successfully.");
   } catch (err) {

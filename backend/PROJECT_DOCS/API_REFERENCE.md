@@ -74,11 +74,15 @@
 
 | Method | Path | Permission | Query / Body | Response `data` | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/members` | `member:view` | Query: `page?, limit?, role?, inviteStatus?, search?` | `HydratedMemberDto[]` (`meta`) | `200` |
-| `PATCH` | `/members/:memberId` | `member:manage` + CSRF | `{ role?, inviteStatus? }` (`OWNER` rejected) | `{ member }` | `200` |
+| `GET` | `/members` | `member:view` | Query: `page?, limit?, role?, customTagId?, inviteStatus?, search?` | `HydratedMemberDto[]` (`customTagId`, `customTag`, `customPermissions`, `effectivePermissions`, `meta`) | `200` |
+| `PATCH` | `/members/:memberId` | `member:manage` + CSRF | `{ role?, customTagId?, customPermissions?, inviteStatus? }` (`OWNER` rejected) | `{ member }` | `200` |
 | `DELETE` | `/members/:memberId` | `member:manage` + CSRF | — (`OWNER` protected) | `null` | `200` |
+| `GET` | `/member-tags` | `member:view` | — | `{ tags }` (`MemberTagDto[]`) | `200` |
+| `POST` | `/member-tags` | `member:manage` + CSRF | `{ name, color?, description? }` | `{ tag }` | `201` |
+| `PATCH` | `/member-tags/:tagId` | `member:manage` + CSRF | `{ name?, color?, description? }` | `{ tag }` | `200` |
+| `DELETE` | `/member-tags/:tagId` | `member:manage` + CSRF | — (clears `customTagId` on memberships/pending invitations) | `{ id }` | `200` |
 | `GET` | `/invitations` | `member:invite` | — | `{ invitations }` | `200` |
-| `POST` | `/invitations` | `member:invite` + `inviteRateLimiter` + CSRF | `{ email, role, teamIds? }` | `{ invitation }` | `201` |
+| `POST` | `/invitations` | `member:invite` + `inviteRateLimiter` + CSRF | `{ email, role, customTagId?, customPermissions?, teamIds? }` | `{ invitation }` | `201` |
 | `POST` | `/invitations/:invitationId/resend` | `member:invite` + `inviteRateLimiter` + CSRF | — | `{ invitation }` | `200` |
 | `DELETE` | `/invitations/:invitationId` | `member:invite` + CSRF | — | `null` | `200` |
 | `GET` | `/teams` | `member:view` | — | `{ teams }` | `200` |
@@ -209,3 +213,5 @@
 | `POST` | `/chat/rooms/direct` | `workspace:view` + CSRF | `{ targetUserId }` | `{ room }` | `201` |
 | `GET` | `/chat/rooms/:roomId/messages` | `workspace:view` | Query: `limit?` (1..200) | `{ messages }` | `200` |
 | `POST` | `/chat/rooms/:roomId/messages` | `workspace:view` + CSRF | `{ content }` | `{ message, room }` | `201` |
+| `GET` | `/automations/catalog` | `workspace:manage` | — | `{ rules }` (read-only list of code-defined backend rules) | `200` |
+| `GET` | `/automations/executions` | `workspace:manage` | Query: `page?, limit?, status?, ruleId?` | `{ executions }` (`meta`, read-only audit log) | `200` |

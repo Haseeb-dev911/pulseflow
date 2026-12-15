@@ -7,10 +7,12 @@ import {
   hasAnyPermission,
   hasPermission,
   INVITABLE_ROLES,
+  resolveEffectivePermissions,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   ROLE_PERMISSIONS,
 } from "../../src/shared/constants/rbac.js";
+import { validateAndNormalizeCustomPermissions } from "../../src/modules/memberships/permission-policy.js";
 
 describe("RBAC Matrix (Unit)", () => {
   it("defines exactly 5 roles and 37 permissions", () => {
@@ -108,5 +110,79 @@ describe("RBAC Matrix (Unit)", () => {
     expect(hasAllPermissions("MANAGER", getRolePermissions("MEMBER"))).toBe(true);
     expect(hasAllPermissions("ADMIN", getRolePermissions("MANAGER"))).toBe(true);
     expect(hasAllPermissions("OWNER", getRolePermissions("ADMIN"))).toBe(true);
+  });
+
+  it("resolves custom permission grants and denials with strict precedence", () => {
+    const memberSubject = {
+      role: "MEMBER" as const,
+      customPermissions: {
+        grant: ["goal:manage" as const, "task:delete" as const],
+        deny: ["doc:create" as const, "workspace:view" as const],
+      },
+    };
+
+    const effective = resolveEffectivePermissions(memberSubject);
+    expect(effective).toContain("goal:manage");
+    expect(effective).toContain("task:delete");
+    expect(effective).not.toContain("doc:create");
+    // Baseline workspace:view cannot be stripped
+    expect(effective).toContain("workspace:view");
+    expect(hasPermission(memberSubject, "goal:manage")).toBe(true);
+    expect(hasPermission(memberSubject, "doc:create")).toBe(false);
+    expect(hasPermission(memberSubject, "workspace:view")).toBe(true);
+  });
+
+  it("keeps OWNER immutable and blocks invalid escalations in validateAndNormalizeCustomPermissions", () => {
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "OWNER",
+        rawOverrides: { grant: [], deny: ["task:delete"] },
+        actorSubject: "OWNER",
+      })
+    ).toThrow(/immutable/i);
+
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "ADMIN",
+        rawOverrides: { grant: ["workspace:delete"], deny: [] },
+        actorSubject: "OWNER",
+      })
+    ).toThrow(/Workspace Owner/i);
+
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "GUEST",
+        rawOverrides: { grant: ["member:manage"], deny: [] },
+        actorSubject: "OWNER",
+      })
+    ).toThrow(/cannot be granted/i);
+
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "MEMBER",
+        rawOverrides: { grant: [], deny: ["workspace:view"] },
+        actorSubject: "OWNER",
+      })
+    ).toThrow(/cannot be revoked/i);
+
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "MEMBER",
+        rawOverrides: { grant: ["goal:manage"], deny: ["goal:manage"] },
+        actorSubject: "OWNER",
+      })
+    ).toThrow(/both granted and restricted/i);
+
+    // An Admin who is denied goal:manage cannot grant goal:manage to someone else
+    expect(() =>
+      validateAndNormalizeCustomPermissions({
+        targetRole: "MEMBER",
+        rawOverrides: { grant: ["goal:manage"], deny: [] },
+        actorSubject: {
+          role: "ADMIN",
+          customPermissions: { grant: [], deny: ["goal:manage"] },
+        },
+      })
+    ).toThrow(/does not include it/i);
   });
 });

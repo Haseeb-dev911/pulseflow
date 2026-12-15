@@ -1,4 +1,10 @@
-export type { Permission, Role, User, UserStatus } from "./auth";
+export type {
+  CustomPermissionOverrides,
+  Permission,
+  Role,
+  User,
+  UserStatus,
+} from "./auth";
 export type {
   CustomField,
   CustomFieldOption,
@@ -7,6 +13,7 @@ export type {
   Folder,
   List,
   MemberInviteStatus,
+  MemberTag,
   Space,
   StatusCategory,
   Team,
