@@ -4,6 +4,11 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [Audit] — Global Search & Command Center Codebase Audit (`2026-12-16`)
+- Added read-only full-stack audit report (`frontend/PROJECT_DOCS/GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md`, mirrored in `backend/PROJECT_DOCS/`) covering existing shell/shortcut wiring, missing `cmdk`/`searchWorkspace()`/deep-link pieces, backend ACL gaps, proposed REST contracts, MongoDB indexes, testing plan, and 5-milestone rollout. Zero code files modified.
+
+---
+
 ## [0.7.0] — Custom Member Tags, Granular Permissions & Backend Automations (`2026-12-16`)
 
 ### Added

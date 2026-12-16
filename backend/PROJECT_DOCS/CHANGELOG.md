@@ -4,6 +4,9 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [Audit] — Global Search & Command Center Architecture & Security Audit (`2026-12-16`)
+- Authored read-only audit report ([GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md](./GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md)) inspecting `src/modules/search/`, all workspace collections, RBAC/ACL rules, MongoDB indexes, reusable mutation APIs, and Vitest test coverage with zero application code modifications.
+
 ## [M12] — Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations (`2026-12-16`)
 - **Custom Member Tags (`src/modules/member-tags/`):**
   - Added workspace-scoped `MemberTagModel` (`member_tags`), CRUD endpoints (`/member-tags`), and transactional cleanup on tag deletion clearing `customTagId` across `workspace_memberships` and pending `workspace_invitations`. Tags act strictly as organizational metadata and grant zero permissions.
