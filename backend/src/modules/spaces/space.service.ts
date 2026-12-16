@@ -261,6 +261,13 @@ export class SpaceService {
       isPrivate: input.isPrivate ?? false,
       memberIds,
       defaultView: input.defaultView ?? "LIST",
+      ...(input.enabledViews
+        ? {
+            enabledViews: Array.from(
+              new Set([input.defaultView ?? "LIST", ...input.enabledViews])
+            ),
+          }
+        : {}),
       statusIds: resolvedStatusIds,
       order: input.order ?? existingCount,
       createdById: actorId,
@@ -312,6 +319,12 @@ export class SpaceService {
     if (input.color !== undefined) setFields.color = input.color;
     if (input.icon !== undefined) setFields.icon = input.icon;
     if (input.defaultView !== undefined) setFields.defaultView = input.defaultView;
+    if (input.enabledViews !== undefined) {
+      const effectiveDefault = input.defaultView ?? existing.defaultView;
+      setFields.enabledViews = Array.from(
+        new Set([effectiveDefault, ...input.enabledViews])
+      );
+    }
     if (input.order !== undefined) setFields.order = input.order;
 
     if (input.statusIds !== undefined) {

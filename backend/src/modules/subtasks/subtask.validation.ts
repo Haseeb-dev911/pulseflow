@@ -16,6 +16,7 @@ export const subtaskItemParamsSchema = z.object({
 
 export const createSubtaskSchema = z
   .object({
+    parentSubtaskId: objectIdSchema.nullable().optional(),
     title: z
       .string()
       .trim()
@@ -30,6 +31,7 @@ export const createSubtaskSchema = z
 
 export const updateSubtaskSchema = z
   .object({
+    parentSubtaskId: objectIdSchema.nullable().optional(),
     title: z
       .string()
       .trim()

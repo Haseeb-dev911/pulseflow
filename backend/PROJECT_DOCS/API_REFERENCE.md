@@ -137,7 +137,7 @@
 | `DELETE` | `/tasks/:taskId` | `task:delete` + CSRF | — | `null` | `200` |
 | `POST` | `/tasks/:taskId/dependencies` | `task:update` + CSRF | `{ dependsOnTaskId }` | `{ dependency }` | `201` |
 | `DELETE` | `/tasks/:taskId/dependencies/:dependsOnTaskId` | `task:update` + CSRF | — | `null` | `200` |
-| `POST` | `/tasks/:taskId/subtasks` | `task:update` + CSRF | `{ title, completed?, assigneeId?, dueDate?, order? }` | `{ subtask }` | `201` |
+| `POST` | `/tasks/:taskId/subtasks` | `task:update` + CSRF | `{ parentSubtaskId?, title, completed?, assigneeId?, dueDate?, order? }` | `{ subtask }` | `201` |
 | `PATCH` | `/tasks/:taskId/subtasks/:subtaskId` | `task:update` + CSRF | Partial subtask update | `{ subtask }` | `200` |
 | `DELETE` | `/tasks/:taskId/subtasks/:subtaskId` | `task:update` + CSRF | — | `null` | `200` |
 | `GET` | `/comments` | `task:view` | Query: `limit?` (1..100) | `{ comments }` | `200` |
@@ -159,6 +159,24 @@
 | `POST` | `/recurring-tasks/:seriesId/stop` | `task:update` + creator/owner + CSRF | — | `{ series }` | `200` |
 | `POST` | `/recurring-tasks/:seriesId/generate-now` | `task:create` + creator/owner + CSRF | — | `{ task, series, created }` | `200` |
 | `DELETE` | `/recurring-tasks/:seriesId` | `task:delete` + creator/owner + CSRF | Query: `deleteOccurrences?` (`true\|false`) | `null` | `200` |
+| `GET` | `/templates/tasks` | `task:view` | Query: `search?, visibility?, category?, isArchived?, page?, limit?, sort?` | `TaskTemplateDto[]` (`meta`) | `200` |
+| `POST` | `/templates/tasks` | `task:create` + CSRF | `{ name, description?, category?, tags?, visibility?, template }` | `{ template }` | `201` |
+| `POST` | `/templates/tasks/from-task/:taskId` | `task:create` + source task ACL + CSRF | `{ name, visibility?, include* toggles }` | `{ template }` | `201` |
+| `GET` | `/templates/tasks/:templateId` | `task:view` (+ `PRIVATE` creator-only) | — | `{ template }` | `200` |
+| `PATCH` | `/templates/tasks/:templateId` | `task:update` + creator or `workspace:manage` + CSRF | Partial task template update | `{ template }` | `200` |
+| `POST` | `/templates/tasks/:templateId/duplicate` | `task:create` + visibility + CSRF | — | `{ template }` | `201` |
+| `POST` | `/templates/tasks/:templateId/archive\|restore` | `task:update` + creator or `workspace:manage` + CSRF | — | `{ template }` | `200` |
+| `DELETE` | `/templates/tasks/:templateId` | `task:view` + owner/creator/delete ACL + CSRF | — | `null` | `200` |
+| `POST` | `/templates/tasks/:templateId/apply` | `task:create` (+ `task:assign` if assignees) + target space ACL + CSRF | `{ listId, titleOverride?, include* toggles }` | `{ task, attachments }` | `201` |
+| `GET` | `/templates/projects` | `space:view` | Query: `search?, visibility?, category?, isArchived?, page?, limit?, sort?` | `ProjectTemplateDto[]` (`meta`) | `200` |
+| `POST` | `/templates/projects` | `space:create` + CSRF | `{ name, spaceConfig, customStatuses?, customFields?, folders?, lists?, tasks? }` | `{ template }` | `201` |
+| `POST` | `/templates/projects/from-space/:spaceId` | `space:create` + source space ACL + CSRF | `{ name, visibility?, include* toggles }` | `{ template }` | `201` |
+| `GET` | `/templates/projects/:templateId` | `space:view` (+ `PRIVATE` creator-only) | — | `{ template }` | `200` |
+| `PATCH` | `/templates/projects/:templateId` | `space:update` + creator or `workspace:manage` + CSRF | Partial project template update | `{ template }` | `200` |
+| `POST` | `/templates/projects/:templateId/duplicate` | `space:create` + visibility + CSRF | — | `{ template }` | `201` |
+| `POST` | `/templates/projects/:templateId/archive\|restore` | `space:update` + creator or `workspace:manage` + CSRF | — | `{ template }` | `200` |
+| `DELETE` | `/templates/projects/:templateId` | `space:view` + owner/creator/delete ACL + CSRF | — | `null` | `200` |
+| `POST` | `/templates/projects/:templateId/apply` | `space:create` (+ `folder:create`, `list:create`, `task:create`, `task:assign`, `space:update`) + CSRF | `{ name, isPrivate?, anchorDate?, include* toggles }` | `{ space, statuses, customFields, folders, lists, tasksCreatedCount, subtasksCreatedCount, dependenciesCreatedCount }` | `201` |
 
 ---
 

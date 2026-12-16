@@ -16,6 +16,7 @@ import type {
   Space,
   StatusCategory,
   Task,
+  TaskChecklistItem,
   TaskPriority,
   Team,
   ViewType,
@@ -57,6 +58,7 @@ export interface CreateSpaceInput {
   isPrivate?: boolean;
   memberIds?: string[];
   defaultView?: ViewType;
+  enabledViews?: ViewType[];
   statusIds?: string[];
   order?: number;
 }
@@ -71,6 +73,7 @@ export type UpdateSpaceInput = Partial<
     | "isPrivate"
     | "memberIds"
     | "defaultView"
+    | "enabledViews"
     | "statusIds"
     | "order"
     | "isArchived"
@@ -110,6 +113,7 @@ export interface CreateListInput {
   description?: string;
   color?: string;
   defaultView?: ViewType;
+  enabledViews?: ViewType[];
   statusIds?: string[];
   order?: number;
 }
@@ -122,6 +126,7 @@ export interface UpdateListInput {
   /** Pass `null` explicitly to move a List to the Space root (no parent Folder). */
   folderId?: string | null;
   defaultView?: ViewType;
+  enabledViews?: ViewType[];
   statusIds?: string[];
   order?: number;
   isArchived?: boolean;
@@ -178,6 +183,7 @@ export interface CreateTaskInput {
   startDate?: string;
   estimatedMinutes?: number;
   storyPoints?: number;
+  checklists?: TaskChecklistItem[];
   order?: number;
 }
 
@@ -194,6 +200,7 @@ export type UpdateTaskInput = Partial<
     | "loggedMinutes"
     | "storyPoints"
     | "subtasks"
+    | "checklists"
     | "listId"
     | "spaceId"
     | "customFieldValues"

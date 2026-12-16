@@ -7,6 +7,20 @@ export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
 export type CustomFieldPrimitiveValue = string | number | boolean | null;
 
+export interface ITaskChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  order: number;
+}
+
+export interface TaskChecklistItemDto {
+  id: string;
+  title: string;
+  completed: boolean;
+  order: number;
+}
+
 export interface ITaskCustomFieldValue {
   fieldId: mongoose.Types.ObjectId;
   value: CustomFieldPrimitiveValue;
@@ -39,6 +53,7 @@ export interface ITask {
   commentCount: number;
   attachmentCount: number;
   customFieldValues: ITaskCustomFieldValue[];
+  checklists: ITaskChecklistItem[];
   order: number;
   recurrenceSeriesId?: mongoose.Types.ObjectId | null;
   recurrenceOccurrenceNumber?: number | null;
@@ -77,6 +92,7 @@ export interface TaskDto {
   commentCount: number;
   attachmentCount: number;
   customFieldValues: CustomFieldValueDto[];
+  checklists: TaskChecklistItemDto[];
   dependencyTaskIds: string[];
   order: number;
   recurrenceSeriesId?: string;
@@ -98,6 +114,33 @@ const customFieldValueSchema = new Schema<ITaskCustomFieldValue>(
     value: {
       type: Schema.Types.Mixed,
       default: null,
+    },
+  },
+  { _id: false }
+);
+
+const taskChecklistItemSchema = new Schema<ITaskChecklistItem>(
+  {
+    id: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 64,
+    },
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 1,
+      maxlength: 200,
+    },
+    completed: {
+      type: Boolean,
+      default: false,
+    },
+    order: {
+      type: Number,
+      default: 0,
     },
   },
   { _id: false }
@@ -239,6 +282,14 @@ const taskSchema = new Schema<TaskDocument>(
         message: "A task cannot exceed 50 custom field values.",
       },
     },
+    checklists: {
+      type: [taskChecklistItemSchema],
+      default: [],
+      validate: {
+        validator: (arr: unknown[]) => arr.length <= 50,
+        message: "A task cannot exceed 50 checklist items.",
+      },
+    },
     order: {
       type: Number,
       default: 0,
@@ -335,6 +386,7 @@ export function toTaskDto(
   return {
     ...(serialized as Omit<TaskDto, "subtasks" | "dependencyTaskIds">),
     watcherIds: Array.isArray(serialized.watcherIds) ? serialized.watcherIds : [],
+    checklists: Array.isArray(serialized.checklists) ? serialized.checklists : [],
     subtasks: hydration?.subtasks ?? [],
     dependencyTaskIds: hydration?.dependencyTaskIds ?? [],
   };

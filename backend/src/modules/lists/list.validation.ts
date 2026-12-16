@@ -40,6 +40,7 @@ export const createListSchema = z
       .regex(hexColorRegex, "List color must be a valid hex color.")
       .optional(),
     defaultView: z.enum(VIEW_TYPES).optional(),
+    enabledViews: z.array(z.enum(VIEW_TYPES)).min(1).max(5).optional(),
     statusIds: z.array(objectIdSchema).max(25).optional(),
     order: z.number().int().min(0).optional(),
   })
@@ -63,6 +64,7 @@ export const updateListSchema = z
       .nullable()
       .optional(),
     defaultView: z.enum(VIEW_TYPES).optional(),
+    enabledViews: z.array(z.enum(VIEW_TYPES)).min(1).max(5).optional(),
     statusIds: z.array(objectIdSchema).max(25).optional(),
     order: z.number().int().min(0).optional(),
   })

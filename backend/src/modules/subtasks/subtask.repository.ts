@@ -4,6 +4,7 @@ import { SubtaskModel, type SubtaskDocument } from "./subtask.model.js";
 export interface CreateSubtaskRepoInput {
   workspaceId: string;
   taskId: string;
+  parentSubtaskId?: string | null;
   title: string;
   completed: boolean;
   assigneeId?: string | null;
@@ -61,6 +62,30 @@ export class SubtaskRepository {
     );
     if (session) query.session(session);
     return query.exec();
+  }
+
+  async findAllInTask(
+    workspaceId: string,
+    taskId: string,
+    session?: ClientSession
+  ): Promise<SubtaskDocument[]> {
+    const query = SubtaskModel.find({ workspaceId, taskId }).sort({ order: 1 });
+    if (session) query.session(session);
+    return query.exec();
+  }
+
+  async deleteManyByIdsInTask(
+    workspaceId: string,
+    taskId: string,
+    subtaskIds: readonly string[],
+    session?: ClientSession
+  ): Promise<void> {
+    if (subtaskIds.length === 0) return;
+    const opts = session ? { session } : undefined;
+    await SubtaskModel.deleteMany(
+      { workspaceId, taskId, _id: { $in: subtaskIds } },
+      opts
+    ).exec();
   }
 
   async deleteByIdInTask(

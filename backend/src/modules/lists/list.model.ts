@@ -10,6 +10,7 @@ export interface IList {
   description?: string;
   color?: string;
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: mongoose.Types.ObjectId[];
   taskCount: number;
   order: number;
@@ -33,6 +34,7 @@ export interface ListDto {
   description?: string;
   color?: string;
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   taskCount: number;
   order: number;
@@ -80,6 +82,15 @@ const listSchema = new Schema<ListDocument>(
       type: String,
       enum: VIEW_TYPES,
       default: "LIST",
+    },
+    enabledViews: {
+      type: [
+        {
+          type: String,
+          enum: VIEW_TYPES,
+        },
+      ],
+      default: ["LIST", "BOARD", "CALENDAR", "TIMELINE"],
     },
     statusIds: {
       type: [

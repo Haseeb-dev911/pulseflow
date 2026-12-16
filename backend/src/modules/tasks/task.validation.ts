@@ -15,6 +15,15 @@ const customFieldValueItemSchema = z
   })
   .strict();
 
+const checklistItemSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    title: z.string().trim().min(1).max(200),
+    completed: z.boolean().default(false),
+    order: z.number().int().min(0).default(0),
+  })
+  .strict();
+
 export const taskWorkspaceParamsSchema = z.object({
   workspaceId: objectIdSchema,
 });
@@ -87,6 +96,7 @@ export const createTaskSchema = z
     estimatedMinutes: z.number().min(0).optional(),
     storyPoints: z.number().min(0).optional(),
     customFieldValues: z.array(customFieldValueItemSchema).max(50).optional(),
+    checklists: z.array(checklistItemSchema).max(50).optional(),
     order: z.number().int().min(0).optional(),
   })
   .strict();
@@ -113,6 +123,7 @@ export const updateTaskSchema = z
     estimatedMinutes: z.number().min(0).nullable().optional(),
     storyPoints: z.number().min(0).nullable().optional(),
     customFieldValues: z.array(customFieldValueItemSchema).max(50).optional(),
+    checklists: z.array(checklistItemSchema).max(50).optional(),
     order: z.number().int().min(0).optional(),
     isArchived: z.boolean().optional(),
     recurrenceEditScope: z

@@ -86,6 +86,8 @@ import { tasksRouter } from "./tasks/task.routes.js";
 import { taskService } from "./tasks/task.service.js";
 import { TeamModel } from "./teams/team.model.js";
 import { teamsRouter } from "./teams/team.routes.js";
+import { templateRepository } from "./templates/template.repository.js";
+import { templatesRouter } from "./templates/template.routes.js";
 import { TimeEntryModel } from "./time-tracking/time-entry.model.js";
 import { timeEntriesRouter } from "./time-tracking/time-entry.routes.js";
 import { toAuthenticatedUser } from "./users/user.model.js";
@@ -326,6 +328,7 @@ export function ensureModulesInitialized(): void {
         whiteboardRepository.deleteAllInWorkspace(workspaceId, session),
         memberTagRepository.deleteAllInWorkspace(workspaceId, session),
         recurringSeriesRepository.deleteAllInWorkspace(workspaceId, session),
+        templateRepository.deleteAllInWorkspace(workspaceId, session),
         cleanupWorkspaceAutomations(workspaceId),
         TeamModel.deleteMany({ workspaceId }, opts).exec(),
       ]);
@@ -377,6 +380,7 @@ apiV1Router.use(
   "/workspaces/:workspaceId/recurring-tasks",
   recurringTasksRouter
 );
+apiV1Router.use("/workspaces/:workspaceId/templates", templatesRouter);
 apiV1Router.use(
   "/workspaces/:workspaceId/tasks/:taskId/subtasks",
   subtasksRouter

@@ -4,6 +4,21 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [0.9.0] — Task & Project Templates Module (`2026-12-16`)
+
+### Added
+- **Templates Center (`/templates`, `src/features/templates/`):**
+  - Added `template-service.ts`, `<TemplatesHub />`, `<TaskTemplateDialog />`, `<ProjectTemplateDialog />`, `<TemplatePreviewDialog />`, `<SaveTaskTemplateDialog />`, `<ApplyTaskTemplateDialog />`, `<SaveSpaceTemplateDialog />`, and `<ApplyProjectTemplateDialog />`, plus `/templates` route in `navigation.ts` and `AppSidebar`.
+  - Supported search, category & visibility (`Workspace shared` / `Private`) filtering, active/archived view, sorting, grid/list layout switch, duplicate, archive/restore, and delete respecting PulseFlow RBAC.
+- **Task Details, Quick Create & Spaces Integration (`task-detail-dialog.tsx`, `quick-create-dialog.tsx`, `hierarchy-workspace.tsx`, `workspace-store.ts`):**
+  - Upgraded `TaskDetailDialog` with nested Subtasks (`parentSubtaskId` indentation & child creation), Checklists (`task.checklists`), Attachments upload/download/delete UI, and `"Save template"` trigger.
+  - Added optional `"Start from template"` selector + property toggles inside `QuickCreateDialog`, and `"Save as template"` + `"From template"` inside `HierarchyWorkspace` (`/spaces`).
+
+### Documentation
+- Added `PROJECT_DOCS/TEMPLATES_IMPLEMENTATION_REPORT.md` (mirrored in `backend/PROJECT_DOCS/`) and updated `PROGRESS.md` & `CHANGELOG.md`.
+
+---
+
 ## [0.8.0] — Recurring Tasks Module (`2026-12-16`)
 
 ### Added

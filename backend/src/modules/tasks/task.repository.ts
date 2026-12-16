@@ -8,6 +8,7 @@ import {
 } from "./task-dependency.model.js";
 import {
   TaskModel,
+  type ITaskChecklistItem,
   type ITaskCustomFieldValue,
   type TaskDocument,
   type TaskPriority,
@@ -32,6 +33,7 @@ export interface CreateTaskRepoInput {
   estimatedMinutes?: number;
   storyPoints?: number;
   customFieldValues: ITaskCustomFieldValue[];
+  checklists?: ITaskChecklistItem[];
   order: number;
   recurrenceSeriesId?: string | null;
   recurrenceOccurrenceNumber?: number | null;

@@ -187,6 +187,16 @@ export class ListService {
       description: input.description,
       color: input.color ?? space.color ?? "#6366F1",
       defaultView: input.defaultView ?? space.defaultView ?? "LIST",
+      ...(input.enabledViews
+        ? {
+            enabledViews: Array.from(
+              new Set([
+                input.defaultView ?? space.defaultView ?? "LIST",
+                ...input.enabledViews,
+              ])
+            ),
+          }
+        : {}),
       statusIds: resolvedStatusIds,
       order: input.order ?? siblingCount,
       createdById: actorId,
@@ -280,6 +290,12 @@ export class ListService {
 
       if (input.name !== undefined) setFields.name = input.name;
       if (input.defaultView !== undefined) setFields.defaultView = input.defaultView;
+      if (input.enabledViews !== undefined) {
+        const effectiveDefault = input.defaultView ?? existing.defaultView;
+        setFields.enabledViews = Array.from(
+          new Set([effectiveDefault, ...input.enabledViews])
+        );
+      }
       if (input.order !== undefined) setFields.order = input.order;
       if (input.statusIds !== undefined) {
         setFields.statusIds = Array.from(new Set(input.statusIds));

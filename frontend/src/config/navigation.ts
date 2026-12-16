@@ -9,6 +9,7 @@ export type NavIconName =
   | "Inbox"
   | "Layers"
   | "LayoutDashboard"
+  | "LayoutTemplate"
   | "FileText"
   | "Target"
   | "PenTool"
@@ -83,6 +84,15 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     section: "WORKSPACE",
     requiredPermission: "dashboard:view",
     description: "Sprint burndown, workload, and delivery KPIs.",
+  },
+  {
+    id: "templates",
+    label: "Templates",
+    href: "/templates",
+    icon: "LayoutTemplate",
+    section: "WORKSPACE",
+    requiredPermission: "task:view",
+    description: "Reusable task and project blueprints across your workspace.",
   },
   {
     id: "docs",

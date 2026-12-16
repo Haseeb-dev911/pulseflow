@@ -4,6 +4,16 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [M14] — Task & Project Templates Module (`2026-12-16`)
+- **Core Schema Extensions (`subtasks/*`, `tasks/*`, `spaces/*`, `lists/*`, `attachments/*`):**
+  - Added optional `parentSubtaskId` (`SubtaskModel`) with ancestor validation, cycle protection, and recursive child deletion for multi-level nested subtasks.
+  - Added bounded `checklists: ITaskChecklistItem[]` (`<= 50`) on `TaskModel`, `enabledViews?: ViewType[]` on `SpaceModel` / `ListModel`, and reference-counted storage blob preservation in `AttachmentService.deleteAttachment` when template-cloned attachments share a `storageKey`.
+- **Templates Domain Module (`src/modules/templates/`, `modules/index.ts`, `activity-logs/*`):**
+  - Added `TaskTemplateModel` (`task_templates`) & `ProjectTemplateModel` (`project_templates`) with private (`visibility: "PRIVATE"`) creator-only isolation vs workspace shared visibility, text search, sorting, archival, duplication, and strict Zod validation.
+  - Implemented 18 REST endpoints under `/api/v1/workspaces/:workspaceId/templates` (`GET`, `POST`, `POST /from-task/:taskId`, `POST /from-space/:spaceId`, `PATCH`, `POST /duplicate`, `POST /archive|restore`, `DELETE`, `POST /apply`) with full `withTransaction` atomicity on apply, topological parent-first subtask remapping, intra-project dependency key-to-ObjectId remapping, custom status/field remapping, and zero RBAC bypass.
+- **Verification & Docs:**
+  - Verified `tests/integration/templates.test.ts` (`4/4` passed), `tests/integration/tasks-dependencies.test.ts` (`7/7`), `tests/integration/engagement-modules.test.ts` (`5/5`), `tests/security/security.test.ts` (`10/10`), plus `typecheck`, `lint`, and `build` (`exit 0`); added `TEMPLATES_IMPLEMENTATION_REPORT.md` and updated `DATABASE_DESIGN.md` & `API_REFERENCE.md`.
+
 ## [M13] — Recurring Tasks Module (`2026-12-16`)
 - **Recurring Series Domain (`src/modules/recurring-tasks/`):**
   - Added `RecurringTaskSeriesModel` (`recurring_task_series` collection) with embedded template (title, description, statusId, priority, assignees, watchers, tags, estimatedMinutes, storyPoints, durationDays, customFieldValues, copySubtasks, subtaskTemplates), schedule (`DAILY | WEEKLY | MONTHLY | YEARLY | CUSTOM`, `NEVER | END_DATE | AFTER_OCCURRENCES`), generation strategy (`ON_SCHEDULE | WHEN_COMPLETED | BEFORE_DUE_DATE`), and runtime cursors (`generatedCount`, `nextDueDate`, `nextTriggerAt`, `upcomingNotifiedOccurrence`, `seriesVersion`, `processingLockUntil`/`processingLockId`).

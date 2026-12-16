@@ -7,9 +7,17 @@ export interface CustomFieldValue {
   value: CustomFieldPrimitiveValue;
 }
 
+export interface TaskChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  order: number;
+}
+
 export interface Subtask {
   id: string;
   taskId: string;
+  parentSubtaskId?: string;
   title: string;
   completed: boolean;
   assigneeId?: string;
@@ -76,6 +84,7 @@ export interface Task {
   commentCount: number;
   attachmentCount: number;
   customFieldValues: CustomFieldValue[];
+  checklists?: TaskChecklistItem[];
   dependencyTaskIds: string[];
   order: number;
   recurrenceSeriesId?: string;

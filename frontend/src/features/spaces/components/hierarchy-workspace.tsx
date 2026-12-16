@@ -12,6 +12,7 @@ import {
   Globe,
   Hash,
   Layers,
+  LayoutTemplate,
   Lock,
   MoreHorizontal,
   Pencil,
@@ -46,7 +47,6 @@ import { TaskDetailDialog } from "@/features/tasks/components/task-detail-dialog
 import { TaskViewsWorkspace } from "@/features/tasks/components/task-views-workspace";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { cn } from "@/lib/utils";
-import type { Folder, List, Space } from "@/types";
 import {
   DeleteHierarchyDialog,
   FolderFormDialog,
@@ -56,6 +56,17 @@ import {
 } from "./hierarchy-dialogs";
 import { SpaceCustomizationPanel } from "./space-customization-panel";
 import { SpaceMembersPanel } from "./space-members-panel";
+import * as templateService from "@/features/templates/services/template-service";
+import { ApplyProjectTemplateDialog } from "@/features/templates/components/apply-project-template-dialog";
+import { SaveSpaceTemplateDialog } from "@/features/templates/components/save-space-template-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { Folder, List, ProjectTemplate, Space } from "@/types";
 
 type DeleteTarget =
   | { type: "workspace"; id: string; name: string }
@@ -136,6 +147,14 @@ export function HierarchyWorkspace() {
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(
     null
   );
+  const [saveSpaceTemplateTarget, setSaveSpaceTemplateTarget] =
+    React.useState<Space | null>(null);
+  const [projectPickerOpen, setProjectPickerOpen] = React.useState(false);
+  const [projectTemplates, setProjectTemplates] = React.useState<
+    ProjectTemplate[]
+  >([]);
+  const [applyProjectTarget, setApplyProjectTarget] =
+    React.useState<ProjectTemplate | null>(null);
 
   const activeWorkspace = React.useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
@@ -421,6 +440,25 @@ export function HierarchyWorkspace() {
             <PermissionGuard permission="space:create" mode="hide">
               <Button
                 size="sm"
+                variant="outline"
+                onClick={() => {
+                  setProjectPickerOpen(true);
+                  if (activeWorkspaceId) {
+                    templateService
+                      .listProjectTemplates(activeWorkspaceId, {
+                        isArchived: false,
+                        limit: 50,
+                      })
+                      .then((res) => setProjectTemplates(res.items))
+                      .catch(() => setProjectTemplates([]));
+                  }
+                }}
+              >
+                <LayoutTemplate className="size-3.5" />
+                <span>From template</span>
+              </Button>
+              <Button
+                size="sm"
                 onClick={() => setSpaceDialog({ open: true, space: null })}
               >
                 <Plus className="size-3.5" />
@@ -543,7 +581,7 @@ export function HierarchyWorkspace() {
                         )}
                       </Link>
 
-                      {(canUpdateSpace || canDeleteSpace) && (
+                      {(canUpdateSpace || canDeleteSpace || canCreateSpace) && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <button
@@ -554,7 +592,18 @@ export function HierarchyWorkspace() {
                               <MoreHorizontal className="size-3.5" />
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuContent align="end" className="w-48">
+                            {canCreateSpace && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setSaveSpaceTemplateTarget(space)
+                                }
+                                className="gap-2 text-xs cursor-pointer"
+                              >
+                                <LayoutTemplate className="size-3.5" />
+                                <span>Save as template</span>
+                              </DropdownMenuItem>
+                            )}
                             {canUpdateSpace && (
                               <DropdownMenuItem
                                 onClick={() =>
@@ -1667,6 +1716,75 @@ export function HierarchyWorkspace() {
           if (!open) setSelectedTaskId(null);
         }}
       />
+
+      {activeWorkspaceId && saveSpaceTemplateTarget && (
+        <SaveSpaceTemplateDialog
+          open={Boolean(saveSpaceTemplateTarget)}
+          onOpenChange={(v) => {
+            if (!v) setSaveSpaceTemplateTarget(null);
+          }}
+          workspaceId={activeWorkspaceId}
+          space={saveSpaceTemplateTarget}
+        />
+      )}
+
+      <Dialog open={projectPickerOpen} onOpenChange={setProjectPickerOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <LayoutTemplate className="size-4 text-primary" />
+              <span>Create Space from Template</span>
+            </DialogTitle>
+            <DialogDescription>
+              Select a workspace or private project template to provision a new
+              Space.
+            </DialogDescription>
+          </DialogHeader>
+          {projectTemplates.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-foreground">
+              No project templates available yet. Save a Space as a template
+              first or create one in Templates Center.
+            </p>
+          ) : (
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {projectTemplates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    setProjectPickerOpen(false);
+                    setApplyProjectTarget(tpl);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/60"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{tpl.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {tpl.folders.length} folders · {tpl.lists.length} lists ·{" "}
+                      {tpl.tasks.length} tasks
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="shrink-0 text-[10px]">
+                    {tpl.category}
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {activeWorkspaceId && (
+        <ApplyProjectTemplateDialog
+          open={Boolean(applyProjectTarget)}
+          onOpenChange={(v) => {
+            if (!v) setApplyProjectTarget(null);
+          }}
+          workspaceId={activeWorkspaceId}
+          template={applyProjectTarget}
+          onApplied={(res) => router.push(`/spaces?spaceId=${res.space.id}`)}
+        />
+      )}
     </div>
   );
 }

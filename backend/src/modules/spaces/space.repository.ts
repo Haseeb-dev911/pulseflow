@@ -10,6 +10,7 @@ export interface CreateSpaceRepoInput {
   isPrivate: boolean;
   memberIds: string[];
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   order: number;
   createdById: string;

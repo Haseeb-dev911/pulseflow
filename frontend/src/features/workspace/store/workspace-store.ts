@@ -192,8 +192,11 @@ export interface WorkspaceStoreState {
   addSubtask: (
     taskId: string,
     title: string,
-    assigneeId?: string
+    assigneeId?: string,
+    parentSubtaskId?: string
   ) => Promise<Task>;
+  deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  refreshActiveWorkspace: () => Promise<void>;
 
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: (recipientId?: string) => Promise<void>;
@@ -1116,7 +1119,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
     return nextTask;
   },
 
-  addSubtask: async (taskId, title, assigneeId) => {
+  addSubtask: async (taskId, title, assigneeId, parentSubtaskId) => {
     const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
     const task = get().tasks.find((t) => t.id === taskId);
     if (!task) {
@@ -1127,7 +1130,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
       wsId,
       taskId,
       title,
-      assigneeId
+      assigneeId,
+      parentSubtaskId
     );
 
     let nextTask: Task = {
@@ -1147,6 +1151,37 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
     }));
 
     return nextTask;
+  },
+
+  deleteSubtask: async (taskId, subtaskId) => {
+    const wsId = requireWorkspaceId(undefined, get().activeWorkspaceId);
+    await workspaceService.deleteSubtask(wsId, taskId, subtaskId);
+    set((state) => ({
+      tasks: state.tasks.map((t) => {
+        if (t.id !== taskId) return t;
+        const removeIds = new Set<string>([subtaskId]);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const st of t.subtasks) {
+            if (st.parentSubtaskId && removeIds.has(st.parentSubtaskId) && !removeIds.has(st.id)) {
+              removeIds.add(st.id);
+              changed = true;
+            }
+          }
+        }
+        return {
+          ...t,
+          subtasks: t.subtasks.filter((st) => !removeIds.has(st.id)),
+        };
+      }),
+    }));
+  },
+
+  refreshActiveWorkspace: async () => {
+    const wsId = get().activeWorkspaceId;
+    if (!wsId) return;
+    await get().switchWorkspace(wsId);
   },
 
   markNotificationRead: async (notificationId) => {

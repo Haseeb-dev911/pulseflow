@@ -4,6 +4,7 @@ import { serializeDocument } from "../../shared/utils/serializer.js";
 export interface ISubtask {
   workspaceId: mongoose.Types.ObjectId;
   taskId: mongoose.Types.ObjectId;
+  parentSubtaskId?: mongoose.Types.ObjectId | null;
   title: string;
   completed: boolean;
   assigneeId?: mongoose.Types.ObjectId | null;
@@ -21,6 +22,7 @@ export interface SubtaskDto {
   id: string;
   workspaceId: string;
   taskId: string;
+  parentSubtaskId?: string;
   title: string;
   completed: boolean;
   assigneeId?: string;
@@ -40,6 +42,11 @@ const subtaskSchema = new Schema<SubtaskDocument>(
       type: Schema.Types.ObjectId,
       ref: "Task",
       required: true,
+    },
+    parentSubtaskId: {
+      type: Schema.Types.ObjectId,
+      ref: "Subtask",
+      default: null,
     },
     title: {
       type: String,
@@ -73,6 +80,12 @@ const subtaskSchema = new Schema<SubtaskDocument>(
 );
 
 subtaskSchema.index({ workspaceId: 1, taskId: 1, order: 1 });
+subtaskSchema.index({
+  workspaceId: 1,
+  taskId: 1,
+  parentSubtaskId: 1,
+  order: 1,
+});
 
 export const SubtaskModel: Model<SubtaskDocument> =
   (mongoose.models.Subtask as Model<SubtaskDocument> | undefined) ??
@@ -80,9 +93,16 @@ export const SubtaskModel: Model<SubtaskDocument> =
 
 export function toSubtaskDto(doc: unknown): SubtaskDto {
   const serialized = serializeDocument<
-    SubtaskDto & { assigneeId?: string | null; dueDate?: string | null }
+    SubtaskDto & {
+      parentSubtaskId?: string | null;
+      assigneeId?: string | null;
+      dueDate?: string | null;
+    }
   >(doc, ["updatedAt"]);
 
+  if (serialized.parentSubtaskId === null) {
+    delete serialized.parentSubtaskId;
+  }
   if (serialized.assigneeId === null) {
     delete serialized.assigneeId;
   }

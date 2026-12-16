@@ -4,12 +4,12 @@
 
 PulseFlow uses **MongoDB** (MongoDB Atlas Replica Set in production, `MongoMemoryReplSet` in automated tests) accessed through **Mongoose 9** (`strictQuery: true`, `maxPoolSize: 20`, `serverSelectionTimeoutMS: 10000`).
 
-The schema spans **38 collections** across five logical domains (plus M8 `chat_rooms`/`chat_messages`, M11 Docs/Goals/Forms/Whiteboards child collections, M12 `member_tags`/`automation_executions`, and M13 `recurring_task_series`):
+The schema spans **40 collections** across five logical domains (plus M8 `chat_rooms`/`chat_messages`, M11 Docs/Goals/Forms/Whiteboards child collections, M12 `member_tags`/`automation_executions`, M13 `recurring_task_series`, and M14 `task_templates`/`project_templates`):
 - **Identity & Auth (4):** `users`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`
 - **Workspace & Collaboration (7):** `workspaces`, `workspace_memberships`, `workspace_invitations`, `member_tags`, `teams`, `chat_rooms`, `chat_messages`
 - **Hierarchy & Configuration (5):** `spaces`, `folders`, `lists`, `custom_statuses`, `custom_fields`
 - **Task Execution & Time Tracking (7):** `tasks`, `subtasks`, `task_dependencies`, `comments`, `attachments`, `time_entries`, `recurring_task_series`
-- **Engagement, Audit, Automations & Advanced Modules (15):** `activity_logs`, `automation_executions`, `notifications`, `dashboards`, `documents`, `document_versions`, `document_comments`, `document_media`, `goals`, `goal_progress_history`, `forms`, `form_submissions`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`
+- **Engagement, Audit, Automations, Templates & Advanced Modules (17):** `activity_logs`, `automation_executions`, `notifications`, `dashboards`, `task_templates`, `project_templates`, `documents`, `document_versions`, `document_comments`, `document_media`, `goals`, `goal_progress_history`, `forms`, `form_submissions`, `form_uploads`, `whiteboards`, `whiteboard_objects`, `whiteboard_snapshots`, `whiteboard_comments`
 
 ---
 
@@ -44,7 +44,7 @@ The schema spans **38 collections** across five logical domains (plus M8 `chat_r
 
 ---
 
-## 3. Complete Index Strategy Across All 38 Collections
+## 3. Complete Index Strategy Across All 40 Collections
 
 | Collection | Indexes | Type / Purpose |
 | :--- | :--- | :--- |
@@ -89,7 +89,7 @@ The schema spans **38 collections** across five logical domains (plus M8 `chat_r
 | | `{ workspaceId: 1, isArchived: 1, status: 1, nextDueDate: 1 }` | Calendar upcoming repeat previews & 24h upcoming notification lookup |
 | | `{ workspaceId: 1, spaceId: 1, isArchived: 1, createdAt: -1 }` | Space-filtered recurring series list |
 | | `{ workspaceId: 1, listId: 1, isArchived: 1 }` | List-scoped recurring series lookup |
-| `subtasks` | `{ workspaceId: 1, taskId: 1, order: 1 }` | Batch subtask hydration |
+| `subtasks` | `{ workspaceId: 1, taskId: 1, order: 1 }`, `{ workspaceId: 1, taskId: 1, parentSubtaskId: 1, order: 1 }` | Batch subtask & nested child hydration |
 | `task_dependencies` | `{ workspaceId: 1, taskId: 1, dependsOnTaskId: 1 }` | **Unique** edge deduplication |
 | | `{ workspaceId: 1, dependsOnTaskId: 1 }` | Reverse dependency lookup & cleanup |
 | `comments` | `{ workspaceId: 1, taskId: 1, createdAt: 1 }` | Chronological task comments |
@@ -119,6 +119,8 @@ The schema spans **38 collections** across five logical domains (plus M8 `chat_r
 | `dashboards` | `{ workspaceId: 1, createdById: 1, isShared: 1 }` | Shared & personal user dashboards |
 | `member_tags` | `{ workspaceId: 1, slug: 1 }` (**Unique**), `{ workspaceId: 1, name: 1 }` | Workspace-scoped organizational member tags |
 | `automation_executions` | `{ idempotencyKey: 1 }` (**Unique**), `{ workspaceId: 1, createdAt: -1 }`, `{ workspaceId: 1, ruleId: 1, createdAt: -1 }`, `{ status: 1, nextRetryAt: 1, lockedUntil: 1 }`, `{ createdAt: 1 }` (**30-day TTL**) | Automation execution ledger, idempotency lock, retry queue, & automatic pruning |
+| `task_templates` | `{ workspaceId: 1, isArchived: 1, visibility: 1, updatedAt: -1 }`, `{ workspaceId: 1, createdById: 1, visibility: 1, isArchived: 1 }`, `{ workspaceId: 1, name: "text", description: "text", category: "text", tags: "text" }` | Workspace/private task template listing, sorting, & text search |
+| `project_templates` | `{ workspaceId: 1, isArchived: 1, visibility: 1, updatedAt: -1 }`, `{ workspaceId: 1, createdById: 1, visibility: 1, isArchived: 1 }`, `{ workspaceId: 1, name: "text", description: "text", category: "text", tags: "text" }` | Workspace/private project blueprint listing, sorting, & text search |
 
 ---
 

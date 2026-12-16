@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Lock, Repeat } from "lucide-react";
+import { LayoutTemplate, Lock, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,7 +26,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { ROLE_LABELS, usePermissionCheck } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
-import type { TaskPriority, ViewType } from "@/types";
+import * as templateService from "@/features/templates/services/template-service";
+import type { TaskPriority, TaskTemplate, ViewType } from "@/types";
 import { cn } from "@/lib/utils";
 import {
   buildDefaultRecurrenceDraft,
@@ -97,6 +98,9 @@ export function QuickCreateDialog({
   const createSpace = useWorkspaceStore((state) => state.createSpace);
   const createFolder = useWorkspaceStore((state) => state.createFolder);
   const createList = useWorkspaceStore((state) => state.createList);
+  const refreshActiveWorkspace = useWorkspaceStore(
+    (state) => state.refreshActiveWorkspace
+  );
 
   const [tabOverride, setTabOverride] = React.useState<QuickCreateTab | null>(
     null
@@ -121,6 +125,16 @@ export function QuickCreateDialog({
     React.useState<RecurrenceConfigDraft>(() =>
       buildDefaultRecurrenceDraft(defaultDueDate, user?.timezone)
     );
+  const [taskTemplates, setTaskTemplates] = React.useState<TaskTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] =
+    React.useState<string>("none");
+  const [tplIncludeSubtasks, setTplIncludeSubtasks] = React.useState(true);
+  const [tplIncludeChecklists, setTplIncludeChecklists] = React.useState(true);
+  const [tplIncludeCustomFields, setTplIncludeCustomFields] =
+    React.useState(true);
+  const [tplIncludeAttachments, setTplIncludeAttachments] = React.useState(true);
+  const [tplIncludeDependencies, setTplIncludeDependencies] =
+    React.useState(true);
 
   const taskPriority = taskPriorityOverride ?? defaultPriority ?? "NORMAL";
   const taskStartDate = taskStartDateOverride ?? defaultStartDate ?? "";
@@ -162,6 +176,7 @@ export function QuickCreateDialog({
         setListSpaceOverride("");
         setListFolderId("none");
         setIsRecurring(false);
+        setSelectedTemplateId("none");
         setRecurrenceDraft(
           buildDefaultRecurrenceDraft(defaultDueDate, user?.timezone)
         );
@@ -170,6 +185,14 @@ export function QuickCreateDialog({
     },
     [onOpenChange, defaultDueDate, user?.timezone]
   );
+
+  React.useEffect(() => {
+    if (!open || !activeWorkspaceId || !can("task:create")) return;
+    templateService
+      .listTaskTemplates(activeWorkspaceId, { isArchived: false, limit: 50 })
+      .then((res) => setTaskTemplates(res.items))
+      .catch(() => setTaskTemplates([]));
+  }, [open, activeWorkspaceId, can]);
 
   const workspaceUsers = React.useMemo(() => {
     return members
@@ -207,7 +230,28 @@ export function QuickCreateDialog({
         ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
         : undefined;
 
-      if (isRecurring) {
+      if (selectedTemplateId !== "none") {
+        const applied = await templateService.applyTaskTemplate(
+          activeWorkspaceId,
+          selectedTemplateId,
+          {
+            listId: targetList.id,
+            titleOverride: taskTitle.trim(),
+            dueDate: parsedDue,
+            startDate: parsedStart,
+            includeSubtasks: tplIncludeSubtasks,
+            includeChecklists: tplIncludeChecklists,
+            includeCustomFields: tplIncludeCustomFields,
+            includeAttachments: tplIncludeAttachments,
+            includeDependencies: tplIncludeDependencies,
+            includeAssignees: can("task:assign"),
+          }
+        );
+        await refreshActiveWorkspace();
+        toast.success(
+          `Created task ${applied.task.key} from template "${applied.task.title}"`
+        );
+      } else if (isRecurring) {
         const startAnchorYmd =
           recurrenceDraft.startDateYmd ||
           taskDueDate ||
@@ -308,6 +352,7 @@ export function QuickCreateDialog({
       setTaskDueDateOverride(null);
       setTaskEstimateHours("");
       setTaskEstimateMinutes("");
+      setSelectedTemplateId("none");
       setIsRecurring(false);
       handleOpenChange(false);
     } catch (err) {
@@ -455,6 +500,89 @@ export function QuickCreateDialog({
               renderPermissionNotice("create tasks")
             ) : (
               <form onSubmit={handleCreateTask} className="space-y-3.5">
+                {taskTemplates.length > 0 && (
+                  <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-2.5">
+                    <Label className="flex items-center gap-1.5 text-xs">
+                      <LayoutTemplate className="size-3.5 text-primary" />
+                      <span>Start from template (optional)</span>
+                    </Label>
+                    <Select
+                      value={selectedTemplateId}
+                      onValueChange={(tplId) => {
+                        setSelectedTemplateId(tplId);
+                        const found = taskTemplates.find((t) => t.id === tplId);
+                        if (found) {
+                          setTaskTitle(found.template.title);
+                          setTaskDescription(found.template.description);
+                          setTaskPriorityOverride(found.template.priority);
+                          setIsRecurring(false);
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue placeholder="Blank task" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Blank task</SelectItem>
+                        {taskTemplates.map((tpl) => (
+                          <SelectItem key={tpl.id} value={tpl.id}>
+                            {tpl.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {selectedTemplateId !== "none" && (
+                      <div className="flex flex-wrap gap-3 pt-1">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                          <Checkbox
+                            checked={tplIncludeSubtasks}
+                            onCheckedChange={(v) =>
+                              setTplIncludeSubtasks(v === true)
+                            }
+                          />
+                          <span>Subtasks</span>
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                          <Checkbox
+                            checked={tplIncludeChecklists}
+                            onCheckedChange={(v) =>
+                              setTplIncludeChecklists(v === true)
+                            }
+                          />
+                          <span>Checklists</span>
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                          <Checkbox
+                            checked={tplIncludeCustomFields}
+                            onCheckedChange={(v) =>
+                              setTplIncludeCustomFields(v === true)
+                            }
+                          />
+                          <span>Custom fields</span>
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                          <Checkbox
+                            checked={tplIncludeAttachments}
+                            onCheckedChange={(v) =>
+                              setTplIncludeAttachments(v === true)
+                            }
+                          />
+                          <span>Attachments</span>
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+                          <Checkbox
+                            checked={tplIncludeDependencies}
+                            onCheckedChange={(v) =>
+                              setTplIncludeDependencies(v === true)
+                            }
+                          />
+                          <span>Dependencies</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <Label htmlFor="qc-task-title">Task title</Label>
                   <Input

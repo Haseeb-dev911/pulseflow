@@ -208,6 +208,7 @@ export interface Space {
   isPrivate: boolean;
   memberIds: string[];
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   order: number;
   isArchived?: boolean;
@@ -241,6 +242,7 @@ export interface List {
   description?: string;
   color?: string;
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   taskCount: number;
   order: number;

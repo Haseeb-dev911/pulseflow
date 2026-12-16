@@ -649,6 +649,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
     body.estimatedMinutes = input.estimatedMinutes;
   }
   if (input.storyPoints !== undefined) body.storyPoints = input.storyPoints;
+  if (input.checklists !== undefined) body.checklists = input.checklists;
   if (input.order !== undefined) body.order = input.order;
 
   const data = await apiClient.post<{ task: Task }>(
@@ -682,6 +683,7 @@ export async function updateTask(
   if (updates.customFieldValues !== undefined) {
     body.customFieldValues = updates.customFieldValues;
   }
+  if (updates.checklists !== undefined) body.checklists = updates.checklists;
   if (updates.order !== undefined) body.order = updates.order;
   if (updates.isArchived !== undefined) body.isArchived = updates.isArchived;
   if (updates.recurrenceEditScope !== undefined) {
@@ -743,7 +745,8 @@ export async function addSubtask(
   workspaceId: string,
   taskId: string,
   title: string,
-  assigneeId?: string
+  assigneeId?: string,
+  parentSubtaskId?: string
 ): Promise<Subtask> {
   const body: Record<string, unknown> = {
     title: title.trim(),
@@ -751,11 +754,46 @@ export async function addSubtask(
   if (assigneeId !== undefined) {
     body.assigneeId = assigneeId;
   }
+  if (parentSubtaskId !== undefined) {
+    body.parentSubtaskId = parentSubtaskId;
+  }
   const data = await apiClient.post<{ subtask: Subtask }>(
     `/workspaces/${workspaceId}/tasks/${taskId}/subtasks`,
     body
   );
   return data.subtask;
+}
+
+export async function listTaskAttachments(
+  workspaceId: string,
+  taskId: string
+): Promise<import("@/types").Attachment[]> {
+  const data = await apiClient.get<{
+    attachments: import("@/types").Attachment[];
+  }>(`/workspaces/${workspaceId}/tasks/${taskId}/attachments`);
+  return data.attachments;
+}
+
+export async function uploadTaskAttachment(
+  workspaceId: string,
+  taskId: string,
+  file: File
+): Promise<import("@/types").Attachment> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const data = await apiClient.post<{
+    attachment: import("@/types").Attachment;
+  }>(`/workspaces/${workspaceId}/tasks/${taskId}/attachments`, formData);
+  return data.attachment;
+}
+
+export async function deleteTaskAttachment(
+  workspaceId: string,
+  attachmentId: string
+): Promise<void> {
+  await apiClient.delete<null>(
+    `/workspaces/${workspaceId}/attachments/${attachmentId}`
+  );
 }
 
 export async function toggleSubtask(

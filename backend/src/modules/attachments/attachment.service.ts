@@ -7,6 +7,7 @@ import { withTransaction } from "../../shared/utils/transaction.js";
 import { recordActivity } from "../activity-logs/activity-log.service.js";
 import { assertSpaceAccess } from "../spaces/space.service.js";
 import { taskRepository } from "../tasks/task.repository.js";
+import { AttachmentModel } from "./attachment.model.js";
 import {
   toAttachmentDto,
   type AttachmentDocument,
@@ -233,9 +234,25 @@ export class AttachmentService {
       });
     });
 
-    await getStorageProvider()
-      .delete(existing.storageKey)
-      .catch(() => undefined);
+    const hasRemainingAttachment = await AttachmentModel.exists({
+      workspaceId,
+      storageKey: existing.storageKey,
+    }).exec();
+    const taskTemplateModel = mongoose.models.TaskTemplate;
+    const hasRemainingTemplate = taskTemplateModel
+      ? await taskTemplateModel
+          .exists({
+            workspaceId,
+            "template.attachments.storageKey": existing.storageKey,
+          })
+          .exec()
+      : null;
+
+    if (!hasRemainingAttachment && !hasRemainingTemplate) {
+      await getStorageProvider()
+        .delete(existing.storageKey)
+        .catch(() => undefined);
+    }
     await invalidateWorkspaceCache(workspaceId);
   }
 }

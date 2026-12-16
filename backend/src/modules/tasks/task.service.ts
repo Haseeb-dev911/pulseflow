@@ -460,6 +460,7 @@ export class TaskService {
           estimatedMinutes: input.estimatedMinutes,
           storyPoints: input.storyPoints,
           customFieldValues,
+          checklists: input.checklists ?? [],
           order,
         },
         session
@@ -614,6 +615,7 @@ export class TaskService {
       input.storyPoints !== undefined ||
       input.tags !== undefined ||
       input.customFieldValues !== undefined ||
+      input.checklists !== undefined ||
       input.listId !== undefined ||
       input.spaceId !== undefined ||
       input.folderId !== undefined ||
@@ -756,6 +758,9 @@ export class TaskService {
       }
       if (validatedCustomFieldValues !== undefined) {
         setFields.customFieldValues = validatedCustomFieldValues;
+      }
+      if (input.checklists !== undefined) {
+        setFields.checklists = input.checklists;
       }
       if (input.order !== undefined) setFields.order = input.order;
       if (input.isArchived !== undefined) setFields.isArchived = input.isArchived;

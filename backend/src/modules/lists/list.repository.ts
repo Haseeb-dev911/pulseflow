@@ -10,6 +10,7 @@ export interface CreateListRepoInput {
   description?: string;
   color?: string;
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   order: number;
   createdById: string;

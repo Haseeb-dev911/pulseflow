@@ -5,8 +5,12 @@ import {
   AlertTriangle,
   CheckSquare,
   Clock,
+  Download,
   GitBranch,
+  LayoutTemplate,
+  ListChecks,
   MessageSquare,
+  Paperclip,
   Play,
   Plus,
   Repeat,
@@ -14,6 +18,7 @@ import {
   Square,
   Timer,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from "lucide-react";
@@ -42,13 +47,21 @@ import { useAuthStore } from "@/features/auth/store/auth-store";
 import { usePermissionCheck } from "@/features/permissions";
 import * as workspaceService from "@/features/workspace/services/workspace-service";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
+import { getAttachmentDownloadUrl } from "@/lib/api-client";
 import { getSocketClient } from "@/lib/socket-client";
 import { cn } from "@/lib/utils";
-import type { RecurrenceEditScope, TaskPriority } from "@/types";
+import type {
+  Attachment,
+  RecurrenceEditScope,
+  Subtask,
+  TaskChecklistItem,
+  TaskPriority,
+} from "@/types";
 import type { UpdateTaskInput } from "@/features/workspace/types";
 import type { CommentWithAuthor } from "@/types/workspace";
 import { RecurrenceEditScopeDialog } from "@/features/recurring-tasks/components/recurrence-edit-scope-dialog";
 import { TaskRecurrencePanel } from "@/features/recurring-tasks/components/task-recurrence-panel";
+import { SaveTaskTemplateDialog } from "@/features/templates/components/save-task-template-dialog";
 
 export interface TaskDetailDialogProps {
   taskId: string | null;
@@ -98,6 +111,10 @@ export function TaskDetailDialog({
   const deleteTask = useWorkspaceStore((state) => state.deleteTask);
   const toggleSubtask = useWorkspaceStore((state) => state.toggleSubtask);
   const addSubtask = useWorkspaceStore((state) => state.addSubtask);
+  const deleteSubtask = useWorkspaceStore((state) => state.deleteSubtask);
+  const refreshActiveWorkspace = useWorkspaceStore(
+    (state) => state.refreshActiveWorkspace
+  );
   const addTaskDependency = useWorkspaceStore(
     (state) => state.addTaskDependency
   );
@@ -175,6 +192,16 @@ export function TaskDetailDialog({
     estimate: string;
   } | null>(null);
   const [subtaskTitle, setSubtaskTitle] = React.useState("");
+  const [replyParentSubtaskId, setReplyParentSubtaskId] = React.useState<
+    string | undefined
+  >(undefined);
+  const [checklistTitle, setChecklistTitle] = React.useState("");
+  const [attachmentsState, setAttachmentsState] = React.useState<{
+    resolvedForTaskId: string | null;
+    items: Attachment[];
+  }>({ resolvedForTaskId: null, items: [] });
+  const [uploadingAttachment, setUploadingAttachment] = React.useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = React.useState(false);
   const [depTaskToAdd, setDepTaskToAdd] = React.useState("");
   const [depBusy, setDepBusy] = React.useState(false);
   const [commentsState, setCommentsState] = React.useState<{
@@ -299,6 +326,36 @@ export function TaskDetailDialog({
     return () => {
       cancelled = true;
       socket.off("task:comment", handleLiveComment);
+    };
+  }, [open, activeTaskId, activeWorkspaceId]);
+
+  const attachments =
+    activeTaskId && attachmentsState.resolvedForTaskId === activeTaskId
+      ? attachmentsState.items
+      : [];
+  const attachmentsLoading =
+    Boolean(open && activeTaskId) &&
+    attachmentsState.resolvedForTaskId !== activeTaskId;
+
+  React.useEffect(() => {
+    if (!open || !activeTaskId || !activeWorkspaceId) {
+      return;
+    }
+    let cancelled = false;
+    workspaceService
+      .listTaskAttachments(activeWorkspaceId, activeTaskId)
+      .then((items) => {
+        if (!cancelled) {
+          setAttachmentsState({ resolvedForTaskId: activeTaskId, items });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAttachmentsState({ resolvedForTaskId: activeTaskId, items: [] });
+        }
+      });
+    return () => {
+      cancelled = true;
     };
   }, [open, activeTaskId, activeWorkspaceId]);
 
@@ -491,12 +548,118 @@ export function TaskDetailDialog({
     e.preventDefault();
     if (!canEditTaskFields || !subtaskTitle.trim()) return;
     try {
-      await addSubtask(task.id, subtaskTitle.trim());
+      await addSubtask(
+        task.id,
+        subtaskTitle.trim(),
+        undefined,
+        replyParentSubtaskId
+      );
       setSubtaskTitle("");
+      setReplyParentSubtaskId(undefined);
       toast.success("Subtask added");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not add subtask."
+      );
+    }
+  };
+
+  const handleAddChecklistItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditTaskFields || !checklistTitle.trim()) return;
+    const current = task.checklists ?? [];
+    const next: TaskChecklistItem[] = [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        title: checklistTitle.trim(),
+        completed: false,
+        order: current.length,
+      },
+    ];
+    try {
+      await updateTask(task.id, { checklists: next });
+      setChecklistTitle("");
+      toast.success("Checklist item added");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not add checklist item."
+      );
+    }
+  };
+
+  const handleToggleChecklistItem = async (itemId: string) => {
+    if (!canEditTaskFields) return;
+    const next = (task.checklists ?? []).map((item) =>
+      item.id === itemId ? { ...item, completed: !item.completed } : item
+    );
+    try {
+      await updateTask(task.id, { checklists: next });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not update checklist."
+      );
+    }
+  };
+
+  const handleDeleteChecklistItem = async (itemId: string) => {
+    if (!canEditTaskFields) return;
+    const next = (task.checklists ?? []).filter((item) => item.id !== itemId);
+    try {
+      await updateTask(task.id, { checklists: next });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete checklist item."
+      );
+    }
+  };
+
+  const handleUploadAttachment = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeWorkspaceId) return;
+    setUploadingAttachment(true);
+    try {
+      const uploaded = await workspaceService.uploadTaskAttachment(
+        activeWorkspaceId,
+        task.id,
+        file
+      );
+      setAttachmentsState((prev) => ({
+        resolvedForTaskId: task.id,
+        items: [uploaded, ...(prev.resolvedForTaskId === task.id ? prev.items : [])],
+      }));
+      await refreshActiveWorkspace();
+      toast.success(`Uploaded "${uploaded.name}"`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not upload attachment."
+      );
+    } finally {
+      setUploadingAttachment(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteAttachment = async (attachmentId: string) => {
+    if (!activeWorkspaceId) return;
+    try {
+      await workspaceService.deleteTaskAttachment(
+        activeWorkspaceId,
+        attachmentId
+      );
+      setAttachmentsState((prev) => ({
+        resolvedForTaskId: task.id,
+        items: (prev.resolvedForTaskId === task.id ? prev.items : []).filter(
+          (a) => a.id !== attachmentId
+        ),
+      }));
+      await refreshActiveWorkspace();
+      toast.success("Attachment deleted");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete attachment."
       );
     }
   };
@@ -593,6 +756,19 @@ export function TaskDetailDialog({
                     <span>Start timer</span>
                   </Button>
                 )
+              )}
+
+              {can("task:create") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSaveTemplateOpen(true)}
+                  className="gap-1.5"
+                >
+                  <LayoutTemplate className="size-3.5" />
+                  <span className="hidden sm:inline">Save template</span>
+                </Button>
               )}
 
               {canDeleteThisTask && (
@@ -911,52 +1087,280 @@ export function TaskDetailDialog({
             {task.subtasks.length === 0 ? (
               <p className="text-xs text-muted-foreground">No subtasks yet.</p>
             ) : (
-              <div className="space-y-1.5">
-                {task.subtasks.map((st) => (
-                  <div
-                    key={st.id}
-                    className="flex items-center gap-2.5 rounded-lg px-2 py-1 hover:bg-muted/40"
-                  >
-                    {canEditTaskFields && (
-                      <Checkbox
-                        checked={st.completed}
-                        onCheckedChange={() =>
-                          void toggleSubtask(task.id, st.id)
-                        }
-                        aria-label={`Toggle subtask ${st.title}`}
-                      />
-                    )}
-                    <span
-                      className={cn(
-                        "text-xs text-foreground",
-                        st.completed && "line-through text-muted-foreground"
-                      )}
+              <div className="space-y-1">
+                {(() => {
+                  const byParent = new Map<string, Subtask[]>();
+                  const knownIds = new Set(task.subtasks.map((s) => s.id));
+                  for (const st of task.subtasks) {
+                    const pKey =
+                      st.parentSubtaskId && knownIds.has(st.parentSubtaskId)
+                        ? st.parentSubtaskId
+                        : "__root__";
+                    const listBucket = byParent.get(pKey) ?? [];
+                    listBucket.push(st);
+                    byParent.set(pKey, listBucket);
+                  }
+                  const rows: Array<{ sub: Subtask; depth: number }> = [];
+                  const walk = (parentKey: string, depth: number) => {
+                    for (const item of byParent.get(parentKey) ?? []) {
+                      rows.push({ sub: item, depth });
+                      walk(item.id, Math.min(depth + 1, 4));
+                    }
+                  };
+                  walk("__root__", 0);
+                  return rows.map(({ sub: st, depth }) => (
+                    <div
+                      key={st.id}
+                      style={{ paddingLeft: `${8 + depth * 18}px` }}
+                      className="flex items-center justify-between gap-2 rounded-lg py-1 pr-2 hover:bg-muted/40"
                     >
-                      {st.title}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {canEditTaskFields && (
+                          <Checkbox
+                            checked={st.completed}
+                            onCheckedChange={() =>
+                              void toggleSubtask(task.id, st.id)
+                            }
+                            aria-label={`Toggle subtask ${st.title}`}
+                          />
+                        )}
+                        <span
+                          className={cn(
+                            "truncate text-xs text-foreground",
+                            st.completed &&
+                              "line-through text-muted-foreground"
+                          )}
+                        >
+                          {st.title}
+                        </span>
+                      </div>
+                      {canEditTaskFields && (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => setReplyParentSubtaskId(st.id)}
+                            className="h-6 px-1.5 text-[10px] text-muted-foreground"
+                          >
+                            + Sub
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label={`Delete subtask ${st.title}`}
+                            onClick={() => void deleteSubtask(task.id, st.id)}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <X className="size-3" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ));
+                })()}
+              </div>
+            )}
+
+            {canEditTaskFields && (
+              <div className="space-y-1.5 pt-1">
+                {replyParentSubtaskId && (
+                  <div className="flex items-center justify-between rounded bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
+                    <span>
+                      Adding child subtask under:{" "}
+                      <strong>
+                        {task.subtasks.find((s) => s.id === replyParentSubtaskId)
+                          ?.title ?? "parent"}
+                      </strong>
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setReplyParentSubtaskId(undefined)}
+                      className="text-foreground underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                <form onSubmit={handleAddSubtask} className="flex gap-2">
+                  <Input
+                    value={subtaskTitle}
+                    onChange={(e) => setSubtaskTitle(e.target.value)}
+                    placeholder={
+                      replyParentSubtaskId
+                        ? "Add nested child subtask..."
+                        : "Add a subtask..."
+                    }
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    disabled={!subtaskTitle.trim()}
+                  >
+                    <Plus className="size-3.5" />
+                    <span>Add</span>
+                  </Button>
+                </form>
+              </div>
+            )}
+          </div>
+
+          {/* Checklists */}
+          <div className="space-y-2.5 rounded-xl border border-border p-4">
+            <Label className="flex items-center gap-1.5 text-xs">
+              <ListChecks className="size-3.5 text-muted-foreground" />
+              <span>
+                Checklist (
+                {(task.checklists ?? []).filter((c) => c.completed).length}/
+                {(task.checklists ?? []).length})
+              </span>
+            </Label>
+
+            {(task.checklists ?? []).length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No checklist items yet.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {(task.checklists ?? []).map((cl) => (
+                  <div
+                    key={cl.id}
+                    className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-muted/40"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {canEditTaskFields && (
+                        <Checkbox
+                          checked={cl.completed}
+                          onCheckedChange={() =>
+                            void handleToggleChecklistItem(cl.id)
+                          }
+                          aria-label={`Toggle checklist item ${cl.title}`}
+                        />
+                      )}
+                      <span
+                        className={cn(
+                          "truncate text-xs text-foreground",
+                          cl.completed && "line-through text-muted-foreground"
+                        )}
+                      >
+                        {cl.title}
+                      </span>
+                    </div>
+                    {canEditTaskFields && (
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        onClick={() => void handleDeleteChecklistItem(cl.id)}
+                        aria-label={`Remove checklist item ${cl.title}`}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <X className="size-3" />
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
 
             {canEditTaskFields && (
-              <form onSubmit={handleAddSubtask} className="flex gap-2 pt-1">
+              <form
+                onSubmit={handleAddChecklistItem}
+                className="flex gap-2 pt-1"
+              >
                 <Input
-                  value={subtaskTitle}
-                  onChange={(e) => setSubtaskTitle(e.target.value)}
-                  placeholder="Add a subtask..."
+                  value={checklistTitle}
+                  onChange={(e) => setChecklistTitle(e.target.value)}
+                  placeholder="Add checklist item..."
                   className="h-8 text-xs"
                 />
                 <Button
                   type="submit"
                   size="sm"
                   variant="outline"
-                  disabled={!subtaskTitle.trim()}
+                  disabled={!checklistTitle.trim()}
                 >
                   <Plus className="size-3.5" />
                   <span>Add</span>
                 </Button>
               </form>
+            )}
+          </div>
+
+          {/* Attachments */}
+          <div className="space-y-2.5 rounded-xl border border-border p-4">
+            <div className="flex items-center justify-between">
+              <Label className="flex items-center gap-1.5 text-xs">
+                <Paperclip className="size-3.5 text-muted-foreground" />
+                <span>Attachments ({attachments.length})</span>
+              </Label>
+              {can("task:update") && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted/60">
+                  <Upload className="size-3.5" />
+                  <span>
+                    {uploadingAttachment ? "Uploading..." : "Upload file"}
+                  </span>
+                  <input
+                    type="file"
+                    className="hidden"
+                    disabled={uploadingAttachment}
+                    onChange={(e) => void handleUploadAttachment(e)}
+                  />
+                </label>
+              )}
+            </div>
+
+            {attachmentsLoading ? (
+              <p className="text-xs text-muted-foreground">
+                Loading attachments...
+              </p>
+            ) : attachments.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No attachments uploaded.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="truncate font-medium">{att.name}</span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {activeWorkspaceId && (
+                        <a
+                          href={getAttachmentDownloadUrl(
+                            activeWorkspaceId,
+                            att.id
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:underline"
+                        >
+                          <Download className="size-3" />
+                          <span>Download</span>
+                        </a>
+                      )}
+                      {(att.uploadedById === user?.id ||
+                        can("task:update")) && (
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          onClick={() => void handleDeleteAttachment(att.id)}
+                          aria-label={`Delete ${att.name}`}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
@@ -1172,6 +1576,15 @@ export function TaskDetailDialog({
         description="Choose whether to update only this occurrence, this and upcoming open occurrences, or the entire recurring series."
         onConfirm={handleConfirmScopedTaskSave}
       />
+
+      {activeWorkspaceId && (
+        <SaveTaskTemplateDialog
+          open={saveTemplateOpen}
+          onOpenChange={setSaveTemplateOpen}
+          workspaceId={activeWorkspaceId}
+          task={task}
+        />
+      )}
     </Dialog>
   );
 }

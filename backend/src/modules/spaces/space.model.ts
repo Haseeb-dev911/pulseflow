@@ -20,6 +20,7 @@ export interface ISpace {
   isPrivate: boolean;
   memberIds: mongoose.Types.ObjectId[];
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: mongoose.Types.ObjectId[];
   order: number;
   isArchived: boolean;
@@ -43,6 +44,7 @@ export interface SpaceDto {
   isPrivate: boolean;
   memberIds: string[];
   defaultView: ViewType;
+  enabledViews?: ViewType[];
   statusIds: string[];
   order: number;
   isArchived: boolean;
@@ -104,6 +106,15 @@ const spaceSchema = new Schema<SpaceDocument>(
       type: String,
       enum: VIEW_TYPES,
       default: "LIST",
+    },
+    enabledViews: {
+      type: [
+        {
+          type: String,
+          enum: VIEW_TYPES,
+        },
+      ],
+      default: ["LIST", "BOARD", "CALENDAR", "TIMELINE"],
     },
     statusIds: {
       type: [

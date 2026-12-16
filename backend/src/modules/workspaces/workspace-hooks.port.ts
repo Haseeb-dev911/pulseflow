@@ -22,7 +22,9 @@ export type ActivityEntityType =
   | "FORM"
   | "WHITEBOARD"
   | "AUTOMATION"
-  | "RECURRING_TASK";
+  | "RECURRING_TASK"
+  | "TASK_TEMPLATE"
+  | "PROJECT_TEMPLATE";
 
 export type NotificationType =
   | "TASK_ASSIGNED"

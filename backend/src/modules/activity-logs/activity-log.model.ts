@@ -25,6 +25,8 @@ export const ACTIVITY_ENTITY_TYPES: readonly ActivityEntityType[] = [
   "WHITEBOARD",
   "AUTOMATION",
   "RECURRING_TASK",
+  "TASK_TEMPLATE",
+  "PROJECT_TEMPLATE",
 ] as const;
 
 export interface IActivityLog {

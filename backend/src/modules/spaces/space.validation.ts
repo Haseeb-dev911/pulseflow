@@ -39,6 +39,7 @@ export const createSpaceSchema = z
     isPrivate: z.boolean().optional().default(false),
     memberIds: z.array(objectIdSchema).max(500).optional().default([]),
     defaultView: z.enum(VIEW_TYPES).optional().default("LIST"),
+    enabledViews: z.array(z.enum(VIEW_TYPES)).min(1).max(5).optional(),
     statusIds: z.array(objectIdSchema).max(25).optional(),
     order: z.number().int().min(0).optional(),
   })
@@ -62,6 +63,7 @@ export const updateSpaceSchema = z
     isPrivate: z.boolean().optional(),
     memberIds: z.array(objectIdSchema).max(500).optional(),
     defaultView: z.enum(VIEW_TYPES).optional(),
+    enabledViews: z.array(z.enum(VIEW_TYPES)).min(1).max(5).optional(),
     statusIds: z.array(objectIdSchema).max(25).optional(),
     order: z.number().int().min(0).optional(),
   })
