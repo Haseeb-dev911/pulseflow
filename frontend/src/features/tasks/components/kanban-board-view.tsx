@@ -30,6 +30,7 @@ import {
   Kanban,
   MessageSquare,
   Plus,
+  Repeat,
 } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
@@ -242,6 +243,18 @@ function KanbanCardBody({
             >
               <GitBranch className="size-3" />
               <span>{task.dependencyTaskIds.length}</span>
+            </span>
+          )}
+
+          {task.recurrenceSeriesId && (
+            <span
+              className="inline-flex items-center gap-0.5 font-mono text-primary"
+              title={`Recurring task${task.recurrenceOccurrenceNumber ? ` · Occurrence #${task.recurrenceOccurrenceNumber}` : ""}`}
+            >
+              <Repeat className="size-3" />
+              {task.recurrenceOccurrenceNumber && (
+                <span>#{task.recurrenceOccurrenceNumber}</span>
+              )}
             </span>
           )}
         </div>

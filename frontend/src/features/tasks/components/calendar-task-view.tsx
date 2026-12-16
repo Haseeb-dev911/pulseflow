@@ -39,6 +39,7 @@ import {
   ChevronRight,
   Clock,
   Plus,
+  Repeat,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -54,11 +55,19 @@ import {
 import { useAuthStore } from "@/features/auth/store/auth-store";
 import { usePermissionCheck } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
+import * as recurringTasksService from "@/features/recurring-tasks/services/recurring-tasks-service";
 import { cn } from "@/lib/utils";
-import type { CustomStatus, Task, TaskPriority, WorkspaceMember } from "@/types";
+import type {
+  CustomStatus,
+  RecurringCalendarPreviewItem,
+  Task,
+  TaskPriority,
+  WorkspaceMember,
+} from "@/types";
 import {
   canUserEditTaskFields,
   resolveTaskAssignees,
+  type TaskFilterState,
 } from "../utils/task-view-utils";
 
 export type CalendarMode = "month" | "week" | "day";
@@ -74,6 +83,9 @@ export interface CalendarTaskViewProps {
   tasks: readonly Task[];
   statuses: readonly CustomStatus[];
   members: readonly WorkspaceMember[];
+  spaceId?: string;
+  listId?: string;
+  filters?: TaskFilterState;
   canCreateTask: boolean;
   onOpenTask: (taskId: string) => void;
   onQuickCreateOnDate: (dateIsoYmd: string) => void;
@@ -147,6 +159,12 @@ function DraggableCalendarChip({
         <span className="truncate font-medium text-foreground">
           {task.title}
         </span>
+        {task.recurrenceSeriesId && (
+          <Repeat
+            className="size-3 shrink-0 text-primary"
+            aria-label="Recurring task"
+          />
+        )}
       </div>
 
       {!compact && assignees[0] && (
@@ -167,11 +185,13 @@ interface DroppableDateCellProps {
   date: Date;
   inCurrentMonth: boolean;
   dayTasks: readonly Task[];
+  dayPreviews: readonly RecurringCalendarPreviewItem[];
   statuses: readonly CustomStatus[];
   members: readonly WorkspaceMember[];
   canCreateTask: boolean;
   canDragTask: (task: Task) => boolean;
   onOpenTask: (taskId: string) => void;
+  onOpenPreview: (preview: RecurringCalendarPreviewItem) => void;
   onQuickCreateOnDate: (ymd: string) => void;
   onShowAllForDate: (date: Date) => void;
   variant: "month" | "week";
@@ -181,11 +201,13 @@ function DroppableDateCell({
   date,
   inCurrentMonth,
   dayTasks,
+  dayPreviews,
   statuses,
   members,
   canCreateTask,
   canDragTask,
   onOpenTask,
+  onOpenPreview,
   onQuickCreateOnDate,
   onShowAllForDate,
   variant,
@@ -199,7 +221,10 @@ function DroppableDateCell({
   const today = isToday(date);
   const maxVisible = variant === "month" ? 3 : 12;
   const visible = dayTasks.slice(0, maxVisible);
-  const overflowCount = dayTasks.length - visible.length;
+  const remainingSlots = Math.max(0, maxVisible - visible.length);
+  const visiblePreviews = dayPreviews.slice(0, remainingSlots);
+  const overflowCount =
+    dayTasks.length + dayPreviews.length - (visible.length + visiblePreviews.length);
 
   return (
     <div
@@ -259,6 +284,25 @@ function DroppableDateCell({
           />
         ))}
 
+        {visiblePreviews.map((preview) => (
+          <button
+            key={`preview-${ymd}-${preview.seriesId}-${preview.occurrenceNumber}`}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPreview(preview);
+            }}
+            title={`Upcoming recurring occurrence #${preview.occurrenceNumber}`}
+            className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-primary/45 bg-primary/5 px-2 py-0.5 text-left text-[10.5px] text-primary transition-colors hover:bg-primary/12"
+          >
+            <Repeat className="size-2.5 shrink-0" />
+            <span className="truncate font-medium">{preview.title}</span>
+            <span className="ml-auto shrink-0 font-mono text-[9.5px] opacity-80">
+              #{preview.occurrenceNumber}
+            </span>
+          </button>
+        ))}
+
         {overflowCount > 0 && (
           <button
             type="button"
@@ -277,12 +321,19 @@ export function CalendarTaskView({
   tasks,
   statuses,
   members,
+  spaceId,
+  listId,
+  filters,
   canCreateTask,
   onOpenTask,
   onQuickCreateOnDate,
 }: CalendarTaskViewProps) {
   const user = useAuthStore((state) => state.user);
   const { role, can } = usePermissionCheck();
+  const activeWorkspaceId = useWorkspaceStore(
+    (state) => state.activeWorkspaceId
+  );
+  const recurringSeries = useWorkspaceStore((state) => state.recurringSeries);
   const updateTask = useWorkspaceStore((state) => state.updateTask);
 
   const isOwner = role === "OWNER";
@@ -291,6 +342,10 @@ export function CalendarTaskView({
   const [mode, setMode] = React.useState<CalendarMode>("month");
   const [cursorDate, setCursorDate] = React.useState<Date>(() => new Date());
   const [showUnscheduled, setShowUnscheduled] = React.useState(true);
+  const [showUpcomingRepeats, setShowUpcomingRepeats] = React.useState(true);
+  const [upcomingPreviews, setUpcomingPreviews] = React.useState<
+    RecurringCalendarPreviewItem[]
+  >([]);
   const [overflowDate, setOverflowDate] = React.useState<Date | null>(null);
   const [activeDragTaskId, setActiveDragTaskId] = React.useState<string | null>(
     null
@@ -345,6 +400,112 @@ export function CalendarTaskView({
     }
     return [startOfDay(cursorDate)];
   }, [mode, cursorDate]);
+
+  React.useEffect(() => {
+    if (!activeWorkspaceId || !showUpcomingRepeats || calendarDays.length === 0) {
+      return;
+    }
+    const rangeStart = startOfDay(calendarDays[0]);
+    const lastDay = calendarDays[calendarDays.length - 1];
+    const rangeEnd = new Date(
+      lastDay.getFullYear(),
+      lastDay.getMonth(),
+      lastDay.getDate(),
+      23,
+      59,
+      59,
+      999
+    );
+
+    let cancelled = false;
+    void recurringTasksService
+      .listRecurringCalendarPreviews(activeWorkspaceId, {
+        from: rangeStart.toISOString(),
+        to: rangeEnd.toISOString(),
+        ...(spaceId ? { spaceId } : {}),
+        ...(listId ? { listId } : {}),
+      })
+      .then((items) => {
+        if (!cancelled) setUpcomingPreviews(items);
+      })
+      .catch(() => {
+        if (!cancelled) setUpcomingPreviews([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeWorkspaceId,
+    showUpcomingRepeats,
+    calendarDays,
+    spaceId,
+    listId,
+    recurringSeries,
+  ]);
+
+  const filteredUpcomingByYmd = React.useMemo(() => {
+    const map = new Map<string, RecurringCalendarPreviewItem[]>();
+    if (!showUpcomingRepeats) return map;
+
+    const searchQ = filters?.search.trim().toLowerCase() ?? "";
+    const scheduledTaskKeys = new Set(
+      effectiveTasks
+        .filter((t) => t.recurrenceSeriesId && t.recurrenceOccurrenceNumber)
+        .map((t) => `${t.recurrenceSeriesId}:${t.recurrenceOccurrenceNumber}`)
+    );
+
+    for (const item of upcomingPreviews) {
+      if (scheduledTaskKeys.has(`${item.seriesId}:${item.occurrenceNumber}`)) {
+        continue;
+      }
+      if (searchQ && !item.title.toLowerCase().includes(searchQ)) continue;
+      if (
+        filters?.priority &&
+        filters.priority !== "ALL" &&
+        item.priority !== filters.priority
+      ) {
+        continue;
+      }
+      if (filters?.assigneeId === "UNASSIGNED" && item.assigneeIds.length > 0) {
+        continue;
+      }
+      if (
+        filters?.assigneeId &&
+        filters.assigneeId !== "ALL" &&
+        filters.assigneeId !== "UNASSIGNED" &&
+        !item.assigneeIds.includes(filters.assigneeId)
+      ) {
+        continue;
+      }
+
+      const d = parseTaskDate(item.dueDate);
+      if (!d) continue;
+      const ymd = toYmd(d);
+      const list = map.get(ymd) ?? [];
+      list.push(item);
+      map.set(ymd, list);
+    }
+    return map;
+  }, [upcomingPreviews, showUpcomingRepeats, filters, effectiveTasks]);
+
+  const handleOpenPreview = React.useCallback(
+    (preview: RecurringCalendarPreviewItem) => {
+      const series = recurringSeries.find((s) => s.id === preview.seriesId);
+      const candidateTaskId =
+        series?.latestTaskId ??
+        effectiveTasks.find((t) => t.recurrenceSeriesId === preview.seriesId)
+          ?.id;
+      if (candidateTaskId) {
+        onOpenTask(candidateTaskId);
+      } else {
+        toast.info(
+          `Upcoming occurrence #${preview.occurrenceNumber} scheduled for ${format(new Date(preview.dueDate), "MMM d, yyyy")}`
+        );
+      }
+    },
+    [recurringSeries, effectiveTasks, onOpenTask]
+  );
 
   const headerLabel = React.useMemo(() => {
     if (mode === "month") return format(cursorDate, "MMMM yyyy");
@@ -435,6 +596,7 @@ export function CalendarTaskView({
       await updateTask(taskId, {
         dueDate: targetDueIso,
         ...(nextStartIso ? { startDate: nextStartIso } : {}),
+        ...(task.recurrenceSeriesId ? { recurrenceEditScope: "THIS_ONLY" } : {}),
       });
       toast.success(
         `Scheduled "${task.title}" for ${format(new Date(`${targetYmd}T12:00:00`), "MMM d")}`
@@ -526,6 +688,17 @@ export function CalendarTaskView({
 
             <Button
               type="button"
+              variant={showUpcomingRepeats ? "secondary" : "outline"}
+              size="xs"
+              onClick={() => setShowUpcomingRepeats((v) => !v)}
+              className="gap-1.5"
+            >
+              <Repeat className="size-3.5" />
+              <span>Upcoming repeats</span>
+            </Button>
+
+            <Button
+              type="button"
               variant={showUnscheduled ? "secondary" : "outline"}
               size="xs"
               onClick={() => setShowUnscheduled((v) => !v)}
@@ -597,6 +770,17 @@ export function CalendarTaskView({
                             <span className="truncate text-xs font-medium text-foreground">
                               {task.title}
                             </span>
+                            {task.recurrenceSeriesId && (
+                              <Badge
+                                variant="outline"
+                                className="gap-1 border-primary/30 bg-primary/8 px-1.5 py-0 text-[10px] text-primary"
+                              >
+                                <Repeat className="size-2.5" />
+                                <span>
+                                  #{task.recurrenceOccurrenceNumber ?? 1}
+                                </span>
+                              </Badge>
+                            )}
                           </div>
                           <div className="flex items-center gap-2">
                             {task.estimatedMinutes ? (
@@ -654,11 +838,13 @@ export function CalendarTaskView({
                       date={day}
                       inCurrentMonth={isSameMonth(day, cursorDate)}
                       dayTasks={scheduledTasksByYmd.get(ymd) ?? []}
+                      dayPreviews={filteredUpcomingByYmd.get(ymd) ?? []}
                       statuses={statuses}
                       members={members}
                       canCreateTask={canCreateTask}
                       canDragTask={canDragTask}
                       onOpenTask={onOpenTask}
+                      onOpenPreview={handleOpenPreview}
                       onQuickCreateOnDate={onQuickCreateOnDate}
                       onShowAllForDate={setOverflowDate}
                       variant={mode === "week" ? "week" : "month"}

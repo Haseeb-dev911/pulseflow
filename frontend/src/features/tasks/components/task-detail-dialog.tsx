@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Play,
   Plus,
+  Repeat,
   Send,
   Square,
   Timer,
@@ -43,8 +44,11 @@ import * as workspaceService from "@/features/workspace/services/workspace-servi
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { getSocketClient } from "@/lib/socket-client";
 import { cn } from "@/lib/utils";
-import type { TaskPriority } from "@/types";
+import type { RecurrenceEditScope, TaskPriority } from "@/types";
+import type { UpdateTaskInput } from "@/features/workspace/types";
 import type { CommentWithAuthor } from "@/types/workspace";
+import { RecurrenceEditScopeDialog } from "@/features/recurring-tasks/components/recurrence-edit-scope-dialog";
+import { TaskRecurrencePanel } from "@/features/recurring-tasks/components/task-recurrence-panel";
 
 export interface TaskDetailDialogProps {
   taskId: string | null;
@@ -83,6 +87,7 @@ export function TaskDetailDialog({
     (state) => state.activeWorkspaceId
   );
   const tasks = useWorkspaceStore((state) => state.tasks);
+  const recurringSeries = useWorkspaceStore((state) => state.recurringSeries);
   const statuses = useWorkspaceStore((state) => state.statuses);
   const spaces = useWorkspaceStore((state) => state.spaces);
   const lists = useWorkspaceStore((state) => state.lists);
@@ -102,13 +107,39 @@ export function TaskDetailDialog({
   const startTimer = useWorkspaceStore((state) => state.startTimer);
   const stopTimer = useWorkspaceStore((state) => state.stopTimer);
 
+  const [navigatedOccurrence, setNavigatedOccurrence] = React.useState<{
+    rootTaskId: string | null;
+    activeId: string;
+  } | null>(null);
+
+  const resolvedTaskId =
+    open && navigatedOccurrence && navigatedOccurrence.rootTaskId === taskId
+      ? navigatedOccurrence.activeId
+      : taskId;
+
   const task = React.useMemo(
-    () => (taskId ? tasks.find((t) => t.id === taskId) ?? null : null),
-    [taskId, tasks]
+    () =>
+      resolvedTaskId
+        ? tasks.find((t) => t.id === resolvedTaskId) ?? null
+        : null,
+    [resolvedTaskId, tasks]
+  );
+
+  const activeSeries = React.useMemo(
+    () =>
+      task?.recurrenceSeriesId
+        ? recurringSeries.find((s) => s.id === task.recurrenceSeriesId) ?? null
+        : null,
+    [task, recurringSeries]
   );
 
   const isOwner = role === "OWNER";
   const isCreator = Boolean(user && task && task.reporterId === user.id);
+  const isSeriesCreator = Boolean(
+    user && activeSeries && activeSeries.createdById === user.id
+  );
+  const canEditSeriesTemplate =
+    can("task:update") && Boolean(activeSeries) && (isOwner || isSeriesCreator);
   const isAssignedToMe = Boolean(
     user && task && task.assigneeIds.includes(user.id)
   );
@@ -153,6 +184,10 @@ export function TaskDetailDialog({
   }>({ taskId: "", items: [], loading: false });
   const [commentBody, setCommentBody] = React.useState("");
   const [savingDetails, setSavingDetails] = React.useState(false);
+  const [pendingScopedEdit, setPendingScopedEdit] = React.useState<{
+    updates: UpdateTaskInput;
+    successMessage: string;
+  } | null>(null);
   const [timerBusy, setTimerBusy] = React.useState(false);
   const [deletingTask, setDeletingTask] = React.useState(false);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
@@ -314,8 +349,16 @@ export function TaskDetailDialog({
 
   const handlePriorityChange = async (priority: TaskPriority) => {
     if (!canEditTaskFields) return;
+    const updates: UpdateTaskInput = { priority };
+    if (task.recurrenceSeriesId && canEditSeriesTemplate) {
+      setPendingScopedEdit({
+        updates,
+        successMessage: `Priority set to ${priority}`,
+      });
+      return;
+    }
     try {
-      await updateTask(task.id, { priority });
+      await updateTask(task.id, updates);
       toast.success(`Priority set to ${priority}`);
     } catch (err) {
       toast.error(
@@ -357,25 +400,54 @@ export function TaskDetailDialog({
           ? parsedEstimate
           : undefined;
 
+    const updates: UpdateTaskInput = {
+      title: trimmedTitle,
+      description: descDraft,
+      startDate: startDateDraft
+        ? new Date(`${startDateDraft}T09:00:00.000Z`).toISOString()
+        : null,
+      dueDate: dueDateDraft
+        ? new Date(`${dueDateDraft}T17:00:00.000Z`).toISOString()
+        : null,
+      ...(nextEstimated !== undefined
+        ? { estimatedMinutes: nextEstimated }
+        : {}),
+    };
+
+    if (task.recurrenceSeriesId && canEditSeriesTemplate) {
+      setPendingScopedEdit({
+        updates,
+        successMessage: "Task details saved",
+      });
+      return;
+    }
+
     setSavingDetails(true);
     try {
-      await updateTask(task.id, {
-        title: trimmedTitle,
-        description: descDraft,
-        startDate: startDateDraft
-          ? new Date(`${startDateDraft}T09:00:00.000Z`).toISOString()
-          : null,
-        dueDate: dueDateDraft
-          ? new Date(`${dueDateDraft}T17:00:00.000Z`).toISOString()
-          : null,
-        ...(nextEstimated !== undefined
-          ? { estimatedMinutes: nextEstimated }
-          : {}),
-      });
+      await updateTask(task.id, updates);
       toast.success("Task details saved");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not save task details."
+      );
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleConfirmScopedTaskSave = async (scope: RecurrenceEditScope) => {
+    if (!task || !pendingScopedEdit) return;
+    setSavingDetails(true);
+    try {
+      await updateTask(task.id, {
+        ...pendingScopedEdit.updates,
+        recurrenceEditScope: scope,
+      });
+      toast.success(pendingScopedEdit.successMessage);
+      setPendingScopedEdit(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save recurring task."
       );
     } finally {
       setSavingDetails(false);
@@ -540,8 +612,26 @@ export function TaskDetailDialog({
             </div>
           </div>
 
-          <DialogTitle className="text-lg leading-snug">
-            {task.title}
+          <DialogTitle className="flex flex-wrap items-center gap-2 text-lg leading-snug">
+            <span>{task.title}</span>
+            {task.recurrenceSeriesId && (
+              <Badge
+                variant="outline"
+                className="gap-1 border-primary/30 bg-primary/8 px-2 py-0.5 text-[11px] font-medium text-primary"
+              >
+                <Repeat className="size-3" />
+                <span>
+                  {task.recurrenceOccurrenceNumber
+                    ? `Recurring #${task.recurrenceOccurrenceNumber}`
+                    : "Recurring"}
+                </span>
+              </Badge>
+            )}
+            {task.isRecurrenceDetached && (
+              <Badge variant="secondary" className="text-[10.5px]">
+                Customized
+              </Badge>
+            )}
           </DialogTitle>
           <DialogDescription className="text-xs">
             Created by {reporter?.name ?? "Workspace member"} on{" "}
@@ -796,6 +886,14 @@ export function TaskDetailDialog({
               )}
             </div>
           )}
+
+          {/* Recurring Schedule & Occurrences */}
+          <TaskRecurrencePanel
+            task={task}
+            onSelectOccurrenceTask={(occId) =>
+              setNavigatedOccurrence({ rootTaskId: taskId, activeId: occId })
+            }
+          />
 
           {/* Subtasks */}
           <div className="space-y-2.5 rounded-xl border border-border p-4">
@@ -1063,6 +1161,17 @@ export function TaskDetailDialog({
           </div>
         </div>
       </DialogContent>
+
+      <RecurrenceEditScopeDialog
+        open={Boolean(pendingScopedEdit)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingScopedEdit(null);
+        }}
+        busy={savingDetails}
+        title="Save changes to recurring task"
+        description="Choose whether to update only this occurrence, this and upcoming open occurrences, or the entire recurring series."
+        onConfirm={handleConfirmScopedTaskSave}
+      />
     </Dialog>
   );
 }

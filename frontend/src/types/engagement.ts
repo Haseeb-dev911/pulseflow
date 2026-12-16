@@ -5,7 +5,11 @@ export type NotificationType =
   | "MENTION"
   | "DUE_SOON"
   | "WORKSPACE_INVITE"
-  | "GOAL_UPDATE";
+  | "GOAL_UPDATE"
+  | "TASK_RECURRING_GENERATED"
+  | "TASK_RECURRING_UPCOMING"
+  | "TASK_RECURRING_ENDED"
+  | "TASK_RECURRING_UPDATED";
 
 export interface Notification {
   id: string;
@@ -15,8 +19,9 @@ export interface Notification {
   type: NotificationType;
   title: string;
   message: string;
-  entityType: "TASK" | "DOC" | "GOAL" | "WORKSPACE";
+  entityType: "TASK" | "DOC" | "GOAL" | "WORKSPACE" | "RECURRING_TASK";
   entityId: string;
+  metadata?: Record<string, unknown>;
   isRead: boolean;
   isArchived?: boolean;
   createdAt: string;

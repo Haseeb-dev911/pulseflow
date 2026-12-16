@@ -40,6 +40,10 @@ export interface ITask {
   attachmentCount: number;
   customFieldValues: ITaskCustomFieldValue[];
   order: number;
+  recurrenceSeriesId?: mongoose.Types.ObjectId | null;
+  recurrenceOccurrenceNumber?: number | null;
+  recurrenceScheduledFor?: Date | null;
+  isRecurrenceDetached?: boolean;
   isArchived: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -75,6 +79,10 @@ export interface TaskDto {
   customFieldValues: CustomFieldValueDto[];
   dependencyTaskIds: string[];
   order: number;
+  recurrenceSeriesId?: string;
+  recurrenceOccurrenceNumber?: number;
+  recurrenceScheduledFor?: string;
+  isRecurrenceDetached?: boolean;
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -235,6 +243,24 @@ const taskSchema = new Schema<TaskDocument>(
       type: Number,
       default: 0,
     },
+    recurrenceSeriesId: {
+      type: Schema.Types.ObjectId,
+      ref: "RecurringTaskSeries",
+      default: null,
+    },
+    recurrenceOccurrenceNumber: {
+      type: Number,
+      min: 1,
+      default: null,
+    },
+    recurrenceScheduledFor: {
+      type: Date,
+      default: null,
+    },
+    isRecurrenceDetached: {
+      type: Boolean,
+      default: false,
+    },
     isArchived: {
       type: Boolean,
       default: false,
@@ -257,6 +283,16 @@ taskSchema.index({
 taskSchema.index({ workspaceId: 1, spaceId: 1, isArchived: 1 });
 taskSchema.index({ workspaceId: 1, assigneeIds: 1, dueDate: 1 });
 taskSchema.index({ workspaceId: 1, isArchived: 1, dueDate: 1, startDate: 1 });
+taskSchema.index(
+  { workspaceId: 1, recurrenceSeriesId: 1, recurrenceOccurrenceNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      recurrenceSeriesId: { $type: "objectId" },
+      recurrenceOccurrenceNumber: { $type: "number" },
+    },
+  }
+);
 taskSchema.index({ workspaceId: 1, title: "text", key: "text", tags: "text" });
 
 export const TaskModel: Model<TaskDocument> =
@@ -277,6 +313,9 @@ export function toTaskDto(
       startDate?: string | null;
       estimatedMinutes?: number | null;
       storyPoints?: number | null;
+      recurrenceSeriesId?: string | null;
+      recurrenceOccurrenceNumber?: number | null;
+      recurrenceScheduledFor?: string | null;
     }
   >(doc);
 
@@ -285,6 +324,13 @@ export function toTaskDto(
   if (serialized.startDate === null) delete serialized.startDate;
   if (serialized.estimatedMinutes === null) delete serialized.estimatedMinutes;
   if (serialized.storyPoints === null) delete serialized.storyPoints;
+  if (serialized.recurrenceSeriesId === null) delete serialized.recurrenceSeriesId;
+  if (serialized.recurrenceOccurrenceNumber === null) {
+    delete serialized.recurrenceOccurrenceNumber;
+  }
+  if (serialized.recurrenceScheduledFor === null) {
+    delete serialized.recurrenceScheduledFor;
+  }
 
   return {
     ...(serialized as Omit<TaskDto, "subtasks" | "dependencyTaskIds">),

@@ -8,7 +8,16 @@ import type { ChatMessage, ChatRoom } from "@/features/workspace/services/chat-s
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { API_BASE_URL, apiClient } from "@/lib/api-client";
 import { disconnectSocketClient, getSocketClient } from "@/lib/socket-client";
-import type { Document, Form, Goal, Notification, Task, TimeEntry, WorkspaceMember } from "@/types";
+import type {
+  Document,
+  Form,
+  Goal,
+  Notification,
+  RecurringTaskSeries,
+  Task,
+  TimeEntry,
+  WorkspaceMember,
+} from "@/types";
 import type { MemberTag } from "@/types/workspace";
 
 export function SocketSyncProvider() {
@@ -67,6 +76,12 @@ export function SocketSyncProvider() {
   );
   const removeMemberTagFromSocket = useWorkspaceStore(
     (state) => state.removeMemberTagFromSocket
+  );
+  const upsertRecurringSeriesFromSocket = useWorkspaceStore(
+    (state) => state.upsertRecurringSeriesFromSocket
+  );
+  const removeRecurringSeriesFromSocket = useWorkspaceStore(
+    (state) => state.removeRecurringSeriesFromSocket
   );
 
   // Hydrate any running timer from DB on mount / workspace change
@@ -290,6 +305,22 @@ export function SocketSyncProvider() {
       if (payload?.tagId) removeMemberTagFromSocket(payload.tagId);
     };
 
+    const handleRecurrenceUpsert = (payload: { series?: RecurringTaskSeries }) => {
+      if (payload?.series) upsertRecurringSeriesFromSocket(payload.series);
+    };
+
+    const handleRecurrenceDeleted = (payload: {
+      seriesId?: string;
+      deleteOccurrences?: boolean;
+    }) => {
+      if (payload?.seriesId) {
+        removeRecurringSeriesFromSocket(
+          payload.seriesId,
+          payload.deleteOccurrences
+        );
+      }
+    };
+
     socket.on("connect", handleConnect);
     socket.on("task:created", handleTaskCreated);
     socket.on("task:updated", handleTaskUpdated);
@@ -317,6 +348,9 @@ export function SocketSyncProvider() {
     socket.on("memberTag:created", handleMemberTagUpsert);
     socket.on("memberTag:updated", handleMemberTagUpsert);
     socket.on("memberTag:deleted", handleMemberTagDeleted);
+    socket.on("recurrence:created", handleRecurrenceUpsert);
+    socket.on("recurrence:updated", handleRecurrenceUpsert);
+    socket.on("recurrence:deleted", handleRecurrenceDeleted);
 
     if (socket.connected && activeWorkspaceId) {
       socket.emit("workspace:join", activeWorkspaceId);
@@ -350,6 +384,9 @@ export function SocketSyncProvider() {
       socket.off("memberTag:created", handleMemberTagUpsert);
       socket.off("memberTag:updated", handleMemberTagUpsert);
       socket.off("memberTag:deleted", handleMemberTagDeleted);
+      socket.off("recurrence:created", handleRecurrenceUpsert);
+      socket.off("recurrence:updated", handleRecurrenceUpsert);
+      socket.off("recurrence:deleted", handleRecurrenceDeleted);
     };
   }, [
     user,
@@ -370,6 +407,8 @@ export function SocketSyncProvider() {
     upsertMemberFromSocket,
     upsertMemberTagFromSocket,
     removeMemberTagFromSocket,
+    upsertRecurringSeriesFromSocket,
+    removeRecurringSeriesFromSocket,
   ]);
 
   return null;

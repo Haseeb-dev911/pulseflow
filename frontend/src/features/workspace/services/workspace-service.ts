@@ -684,6 +684,9 @@ export async function updateTask(
   }
   if (updates.order !== undefined) body.order = updates.order;
   if (updates.isArchived !== undefined) body.isArchived = updates.isArchived;
+  if (updates.recurrenceEditScope !== undefined) {
+    body.recurrenceEditScope = updates.recurrenceEditScope;
+  }
 
   const data = await apiClient.patch<{ task: Task }>(
     `/workspaces/${workspaceId}/tasks/${taskId}`,

@@ -12,6 +12,7 @@ import {
   startAutomationWorker,
   stopAutomationWorker,
 } from "./modules/automations/automation.module.js";
+import { recurrenceSchedulerWorker } from "./modules/recurring-tasks/workers/recurrence-scheduler.worker.js";
 
 let httpServer: Server | null = null;
 let isShuttingDown = false;
@@ -23,6 +24,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   logger.info({ signal }, "Shutting down PulseFlow backend");
 
   try {
+    recurrenceSchedulerWorker.stop();
     stopAutomationWorker();
     await closeSocketServer();
     if (httpServer) {
@@ -71,6 +73,7 @@ async function startServer(): Promise<void> {
   httpServer = createServer(app);
   initSocketServer(httpServer);
   startAutomationWorker();
+  recurrenceSchedulerWorker.start();
 
   httpServer.listen(env.PORT, "0.0.0.0", () => {
     logger.info(

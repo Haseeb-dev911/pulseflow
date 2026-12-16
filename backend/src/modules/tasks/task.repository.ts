@@ -33,6 +33,10 @@ export interface CreateTaskRepoInput {
   storyPoints?: number;
   customFieldValues: ITaskCustomFieldValue[];
   order: number;
+  recurrenceSeriesId?: string | null;
+  recurrenceOccurrenceNumber?: number | null;
+  recurrenceScheduledFor?: Date | null;
+  isRecurrenceDetached?: boolean;
 }
 
 export interface ListTasksFilter {

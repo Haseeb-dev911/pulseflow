@@ -12,6 +12,7 @@ import type {
   Goal,
   List,
   Notification,
+  RecurringTaskSeries,
   Role,
   Space,
   Task,
@@ -33,6 +34,11 @@ import * as dashboardService from "../services/dashboard-service";
 import type { DashboardAnalytics } from "../services/dashboard-service";
 import * as invitationService from "../services/invitation-service";
 import * as memberTagService from "../services/member-tag-service";
+import * as recurringTasksService from "@/features/recurring-tasks/services/recurring-tasks-service";
+import type {
+  CreateRecurringSeriesInput,
+  UpdateRecurringSeriesInput,
+} from "@/features/recurring-tasks/services/recurring-tasks-service";
 import * as teamService from "../services/team-service";
 import * as timeTrackingService from "../services/time-tracking-service";
 import type { TeamWorkloadResponse } from "../services/time-tracking-service";
@@ -95,6 +101,7 @@ export interface WorkspaceStoreState {
   forms: Form[];
   dashboards: Dashboard[];
   recentComments: CommentWithAuthor[];
+  recurringSeries: RecurringTaskSeries[];
   pendingInvitations: PendingUserInvitation[];
   workspaceInvitations: WorkspaceInvitation[];
   timeEntries: TimeEntry[];
@@ -313,6 +320,43 @@ export interface WorkspaceStoreState {
     workspaceId?: string
   ) => Promise<ChatMessage>;
 
+  createRecurringSeries: (
+    input: CreateRecurringSeriesInput,
+    workspaceId?: string
+  ) => Promise<{ series: RecurringTaskSeries; initialTask?: Task }>;
+  updateRecurringSeries: (
+    seriesId: string,
+    input: UpdateRecurringSeriesInput,
+    workspaceId?: string
+  ) => Promise<{ series: RecurringTaskSeries; updatedTaskCount: number }>;
+  pauseRecurringSeries: (
+    seriesId: string,
+    workspaceId?: string
+  ) => Promise<RecurringTaskSeries>;
+  resumeRecurringSeries: (
+    seriesId: string,
+    workspaceId?: string
+  ) => Promise<RecurringTaskSeries>;
+  stopRecurringSeries: (
+    seriesId: string,
+    workspaceId?: string
+  ) => Promise<RecurringTaskSeries>;
+  generateRecurringOccurrence: (
+    seriesId: string,
+    workspaceId?: string
+  ) => Promise<{ task: Task | null; series: RecurringTaskSeries; created: boolean }>;
+  deleteRecurringSeries: (
+    seriesId: string,
+    deleteOccurrences?: boolean,
+    workspaceId?: string
+  ) => Promise<void>;
+
+  upsertRecurringSeriesFromSocket: (series: RecurringTaskSeries) => void;
+  removeRecurringSeriesFromSocket: (
+    seriesId: string,
+    deleteOccurrences?: boolean
+  ) => void;
+
   upsertTaskFromSocket: (task: Task) => void;
   applyReorderedTasksFromSocket: (payload: {
     task: Task;
@@ -371,6 +415,7 @@ const INITIAL_SNAPSHOT_STATE = {
   forms: [] as Form[],
   dashboards: [] as Dashboard[],
   recentComments: [] as CommentWithAuthor[],
+  recurringSeries: [] as RecurringTaskSeries[],
   workspaceInvitations: [] as WorkspaceInvitation[],
   timeEntries: [] as TimeEntry[],
   activeTimer: null as TimeEntry | null,
@@ -446,6 +491,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         forms: snapshot.forms,
         dashboards: snapshot.dashboards,
         recentComments: snapshot.recentComments ?? [],
+        recurringSeries: snapshot.recurringSeries ?? [],
         workspaceInvitations: [],
         timeEntries: [],
         activeTimer: null,
@@ -498,6 +544,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
         forms: snapshot.forms,
         dashboards: snapshot.dashboards,
         recentComments: snapshot.recentComments ?? [],
+        recurringSeries: snapshot.recurringSeries ?? [],
         workspaceInvitations: [],
         timeEntries: [],
         activeTimer: null,
@@ -1563,6 +1610,151 @@ export const useWorkspaceStore = create<WorkspaceStoreState>()((set, get) => ({
     get().receiveChatMessageFromSocket({ roomId, message, room });
     return message;
   },
+
+  createRecurringSeries: async (input, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const res = await recurringTasksService.createRecurringSeries(wsId, input);
+    set((state) => {
+      const hasSeries = state.recurringSeries.some((s) => s.id === res.series.id);
+      const nextSeries = hasSeries
+        ? state.recurringSeries.map((s) =>
+            s.id === res.series.id ? res.series : s
+          )
+        : [res.series, ...state.recurringSeries];
+      let nextTasks = state.tasks;
+      if (res.initialTask) {
+        const taskExists = state.tasks.some((t) => t.id === res.initialTask!.id);
+        nextTasks = taskExists
+          ? state.tasks.map((t) =>
+              t.id === res.initialTask!.id ? res.initialTask! : t
+            )
+          : [res.initialTask, ...state.tasks];
+      }
+      return { recurringSeries: nextSeries, tasks: nextTasks };
+    });
+    return res;
+  },
+
+  updateRecurringSeries: async (seriesId, input, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const res = await recurringTasksService.updateRecurringSeries(
+      wsId,
+      seriesId,
+      input
+    );
+    set((state) => ({
+      recurringSeries: state.recurringSeries.map((s) =>
+        s.id === seriesId ? res.series : s
+      ),
+    }));
+    return res;
+  },
+
+  pauseRecurringSeries: async (seriesId, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const series = await recurringTasksService.pauseRecurringSeries(wsId, seriesId);
+    set((state) => ({
+      recurringSeries: state.recurringSeries.map((s) =>
+        s.id === seriesId ? series : s
+      ),
+    }));
+    return series;
+  },
+
+  resumeRecurringSeries: async (seriesId, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const series = await recurringTasksService.resumeRecurringSeries(wsId, seriesId);
+    set((state) => ({
+      recurringSeries: state.recurringSeries.map((s) =>
+        s.id === seriesId ? series : s
+      ),
+    }));
+    return series;
+  },
+
+  stopRecurringSeries: async (seriesId, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const series = await recurringTasksService.stopRecurringSeries(wsId, seriesId);
+    set((state) => ({
+      recurringSeries: state.recurringSeries.map((s) =>
+        s.id === seriesId ? series : s
+      ),
+    }));
+    return series;
+  },
+
+  generateRecurringOccurrence: async (seriesId, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    const res = await recurringTasksService.generateNowRecurringSeries(
+      wsId,
+      seriesId
+    );
+    set((state) => {
+      const nextSeries = state.recurringSeries.map((s) =>
+        s.id === seriesId ? res.series : s
+      );
+      let nextTasks = state.tasks;
+      if (res.task) {
+        const exists = state.tasks.some((t) => t.id === res.task!.id);
+        nextTasks = exists
+          ? state.tasks.map((t) => (t.id === res.task!.id ? res.task! : t))
+          : [res.task, ...state.tasks];
+      }
+      return { recurringSeries: nextSeries, tasks: nextTasks };
+    });
+    return res;
+  },
+
+  deleteRecurringSeries: async (seriesId, deleteOccurrences = false, workspaceId) => {
+    const wsId = requireWorkspaceId(workspaceId, get().activeWorkspaceId);
+    await recurringTasksService.deleteRecurringSeries(
+      wsId,
+      seriesId,
+      deleteOccurrences
+    );
+    get().removeRecurringSeriesFromSocket(seriesId, deleteOccurrences);
+  },
+
+  upsertRecurringSeriesFromSocket: (series) =>
+    set((state) => {
+      if (
+        state.activeWorkspaceId &&
+        series.workspaceId !== state.activeWorkspaceId
+      ) {
+        return state;
+      }
+      if (series.isArchived) {
+        return {
+          recurringSeries: state.recurringSeries.filter(
+            (s) => s.id !== series.id
+          ),
+        };
+      }
+      const exists = state.recurringSeries.some((s) => s.id === series.id);
+      return {
+        recurringSeries: exists
+          ? state.recurringSeries.map((s) => (s.id === series.id ? series : s))
+          : [series, ...state.recurringSeries],
+      };
+    }),
+
+  removeRecurringSeriesFromSocket: (seriesId, deleteOccurrences = false) =>
+    set((state) => ({
+      recurringSeries: state.recurringSeries.filter((s) => s.id !== seriesId),
+      tasks: deleteOccurrences
+        ? state.tasks.filter((t) => t.recurrenceSeriesId !== seriesId)
+        : state.tasks.map((t) =>
+            t.recurrenceSeriesId === seriesId
+              ? {
+                  ...t,
+                  recurrenceSeriesId: undefined,
+                  recurrenceOccurrenceNumber: undefined,
+                  recurrenceScheduledFor: undefined,
+                  isRecurrenceDetached: false,
+                }
+              : t
+          ),
+    })),
 
   upsertTaskFromSocket: (task) =>
     set((state) => {

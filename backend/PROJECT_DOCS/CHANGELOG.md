@@ -4,6 +4,19 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [M13] — Recurring Tasks Module (`2026-12-16`)
+- **Recurring Series Domain (`src/modules/recurring-tasks/`):**
+  - Added `RecurringTaskSeriesModel` (`recurring_task_series` collection) with embedded template (title, description, statusId, priority, assignees, watchers, tags, estimatedMinutes, storyPoints, durationDays, customFieldValues, copySubtasks, subtaskTemplates), schedule (`DAILY | WEEKLY | MONTHLY | YEARLY | CUSTOM`, `NEVER | END_DATE | AFTER_OCCURRENCES`), generation strategy (`ON_SCHEDULE | WHEN_COMPLETED | BEFORE_DUE_DATE`), and runtime cursors (`generatedCount`, `nextDueDate`, `nextTriggerAt`, `upcomingNotifiedOccurrence`, `seriesVersion`, `processingLockUntil`/`processingLockId`).
+  - Added DST-aware IANA schedule math (`recurrence-schedule.util.ts`) preserving wall-clock time across transitions and clamping short months / leap days cleanly.
+  - Added `RecurrenceSchedulerWorker` (`workers/recurrence-scheduler.worker.ts`) running every 60s (disabled in test mode) with atomic lease claims, transactional occurrence generation + unchecked subtask cloning, catch-up sweep for missed runs, and single-fire `TASK_RECURRING_UPCOMING` notifications.
+  - Mounted 10 workspace-scoped REST endpoints at `/api/v1/workspaces/:workspaceId/recurring-tasks` (`GET /`, `GET /calendar-preview`, `POST /`, `GET /:seriesId`, `PATCH /:seriesId`, `POST /:seriesId/pause|resume|stop|generate-now`, `DELETE /:seriesId`).
+- **Task Schema, Completion Hook & Edit Scopes (`src/modules/tasks/`, `src/modules/notifications/`, `src/modules/activity-logs/`):**
+  - Extended `TaskModel` with `recurrenceSeriesId`, `recurrenceOccurrenceNumber`, `recurrenceScheduledFor`, `isRecurrenceDetached`, and partial unique compound index `{ workspaceId: 1, recurrenceSeriesId: 1, recurrenceOccurrenceNumber: 1 }` preventing duplicate concurrent occurrence creation.
+  - Wired `TaskService.updateTask` / `reorderTasks` to auto-generate next `WHEN_COMPLETED` occurrences and handle `recurrenceEditScope` (`THIS_ONLY`, `THIS_AND_FUTURE`, `ENTIRE_SERIES`) while skipping individually detached tasks.
+  - Added `TASK_RECURRING_GENERATED`, `TASK_RECURRING_UPCOMING`, `TASK_RECURRING_ENDED`, and `TASK_RECURRING_UPDATED` notifications, `"RECURRING_TASK"` activity logs, and private-space ACL Socket.IO `recurrence:created`/`updated`/`deleted` broadcasts.
+- **Verification & Docs:**
+  - Verified `tests/unit/recurrence-schedule.test.ts` (`5/5` passed), `tests/integration/recurring-tasks.test.ts` (`4/4` passed), plus `typecheck`, `lint`, and `build` (`0` errors); added `RECURRING_TASKS_IMPLEMENTATION_REPORT.md` and updated `DATABASE_DESIGN.md` & `API_REFERENCE.md`.
+
 ## [Global Search Phase 01] — Security & Search Backend Foundation (`2026-12-16`)
 - **Search Repository & Aggregation (`src/modules/search/repositories/search.repository.ts`):**
   - Moved direct Mongoose queries out of `SearchService` into `SearchRepository` with explicit tenant, space-visibility, archival (`isArchived: { $ne: true }`), and pagination (`skip`/`limit` + exact totals) constraints.

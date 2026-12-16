@@ -17,6 +17,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Repeat,
   Search,
   Square,
   Trash2,
@@ -1280,6 +1281,20 @@ export function HierarchyWorkspace() {
                                   <span className="truncate text-xs font-medium text-foreground">
                                     {task.title}
                                   </span>
+                                  {task.recurrenceSeriesId && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 gap-1 border-primary/30 bg-primary/8 px-1.5 py-0 text-[10px] text-primary"
+                                      title={`Recurring task${task.recurrenceOccurrenceNumber ? ` · Occurrence #${task.recurrenceOccurrenceNumber}` : ""}`}
+                                    >
+                                      <Repeat className="size-2.5" />
+                                      <span>
+                                        {task.recurrenceOccurrenceNumber
+                                          ? `#${task.recurrenceOccurrenceNumber}`
+                                          : "Repeat"}
+                                      </span>
+                                    </Badge>
+                                  )}
                                 </div>
                                 <div
                                   className="flex flex-wrap items-center gap-2"

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Lock } from "lucide-react";
+import { Lock, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +28,11 @@ import { ROLE_LABELS, usePermissionCheck } from "@/features/permissions";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import type { TaskPriority, ViewType } from "@/types";
 import { cn } from "@/lib/utils";
+import {
+  buildDefaultRecurrenceDraft,
+  RecurrenceConfigForm,
+  type RecurrenceConfigDraft,
+} from "@/features/recurring-tasks/components/recurrence-config-form";
 
 export type QuickCreateTab = "task" | "space" | "folder" | "list";
 
@@ -86,6 +91,9 @@ export function QuickCreateDialog({
   );
   const members = useWorkspaceStore((state) => state.members);
   const createTask = useWorkspaceStore((state) => state.createTask);
+  const createRecurringSeries = useWorkspaceStore(
+    (state) => state.createRecurringSeries
+  );
   const createSpace = useWorkspaceStore((state) => state.createSpace);
   const createFolder = useWorkspaceStore((state) => state.createFolder);
   const createList = useWorkspaceStore((state) => state.createList);
@@ -108,6 +116,11 @@ export function QuickCreateDialog({
     React.useState<string | null>(null);
   const [taskEstimateHours, setTaskEstimateHours] = React.useState("");
   const [taskEstimateMinutes, setTaskEstimateMinutes] = React.useState("");
+  const [isRecurring, setIsRecurring] = React.useState(false);
+  const [recurrenceDraft, setRecurrenceDraft] =
+    React.useState<RecurrenceConfigDraft>(() =>
+      buildDefaultRecurrenceDraft(defaultDueDate, user?.timezone)
+    );
 
   const taskPriority = taskPriorityOverride ?? defaultPriority ?? "NORMAL";
   const taskStartDate = taskStartDateOverride ?? defaultStartDate ?? "";
@@ -148,10 +161,14 @@ export function QuickCreateDialog({
         setFolderSpaceOverride("");
         setListSpaceOverride("");
         setListFolderId("none");
+        setIsRecurring(false);
+        setRecurrenceDraft(
+          buildDefaultRecurrenceDraft(defaultDueDate, user?.timezone)
+        );
       }
       onOpenChange(nextOpen);
     },
-    [onOpenChange]
+    [onOpenChange, defaultDueDate, user?.timezone]
   );
 
   const workspaceUsers = React.useMemo(() => {
@@ -179,32 +196,111 @@ export function QuickCreateDialog({
         (Number.isFinite(parsedHours) && parsedHours > 0 ? parsedHours * 60 : 0) +
         (Number.isFinite(parsedMins) && parsedMins > 0 ? parsedMins : 0);
 
-      const created = await createTask(
-        {
-          workspaceId: activeWorkspaceId,
-          spaceId: targetList.spaceId,
-          folderId: targetList.folderId,
+      const assigneeList =
+        taskAssigneeId && taskAssigneeId !== "unassigned"
+          ? [taskAssigneeId]
+          : [];
+      const parsedStart = taskStartDate
+        ? new Date(`${taskStartDate}T09:00:00.000Z`).toISOString()
+        : undefined;
+      const parsedDue = taskDueDate
+        ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
+        : undefined;
+
+      if (isRecurring) {
+        const startAnchorYmd =
+          recurrenceDraft.startDateYmd ||
+          taskDueDate ||
+          new Date().toISOString().slice(0, 10);
+        const startMs = taskStartDate
+          ? new Date(`${taskStartDate}T09:00:00.000Z`).getTime()
+          : null;
+        const dueMs = taskDueDate
+          ? new Date(`${taskDueDate}T17:00:00.000Z`).getTime()
+          : null;
+        const durationDays =
+          startMs !== null && dueMs !== null && dueMs >= startMs
+            ? Math.round((dueMs - startMs) / (24 * 60 * 60 * 1000))
+            : undefined;
+
+        const res = await createRecurringSeries({
           listId: targetList.id,
-          title: taskTitle.trim(),
-          description: taskDescription.trim() || undefined,
-          statusId: defaultStatusId || undefined,
-          priority: taskPriority,
-          assigneeIds:
-            taskAssigneeId && taskAssigneeId !== "unassigned"
-              ? [taskAssigneeId]
-              : [],
-          startDate: taskStartDate
-            ? new Date(`${taskStartDate}T09:00:00.000Z`).toISOString()
-            : undefined,
-          dueDate: taskDueDate
-            ? new Date(`${taskDueDate}T17:00:00.000Z`).toISOString()
-            : undefined,
-          estimatedMinutes:
-            totalEstimatedMinutes > 0 ? totalEstimatedMinutes : undefined,
-        },
-        user.id
-      );
-      toast.success(`Created task "${created.title}"`);
+          spaceId: targetList.spaceId,
+          folderId: targetList.folderId ?? null,
+          createInitialOccurrence: true,
+          template: {
+            title: taskTitle.trim(),
+            description: taskDescription.trim() || "",
+            statusId: defaultStatusId || undefined,
+            priority: taskPriority,
+            assigneeIds: assigneeList,
+            estimatedMinutes:
+              totalEstimatedMinutes > 0 ? totalEstimatedMinutes : undefined,
+            durationDays,
+            copySubtasks: recurrenceDraft.copySubtasks,
+          },
+          schedule: {
+            frequency: recurrenceDraft.frequency,
+            ...(recurrenceDraft.frequency === "CUSTOM"
+              ? { customUnit: recurrenceDraft.customUnit }
+              : {}),
+            interval: recurrenceDraft.interval,
+            weekdays: recurrenceDraft.weekdays,
+            monthlyMode: recurrenceDraft.monthlyMode,
+            daysOfMonth: recurrenceDraft.daysOfMonth,
+            ...(recurrenceDraft.frequency === "YEARLY"
+              ? {
+                  yearlyMonth: recurrenceDraft.yearlyMonth,
+                  yearlyDay: recurrenceDraft.yearlyDay,
+                }
+              : {}),
+            startDate: new Date(`${startAnchorYmd}T17:00:00.000Z`).toISOString(),
+            timezone: recurrenceDraft.timezone || "UTC",
+            endType: recurrenceDraft.endType,
+            ...(recurrenceDraft.endType === "END_DATE" &&
+            recurrenceDraft.endDateYmd
+              ? {
+                  endDate: new Date(
+                    `${recurrenceDraft.endDateYmd}T23:59:59.000Z`
+                  ).toISOString(),
+                }
+              : {}),
+            ...(recurrenceDraft.endType === "AFTER_OCCURRENCES"
+              ? { maxOccurrences: recurrenceDraft.maxOccurrences }
+              : {}),
+          },
+          generation: {
+            strategy: recurrenceDraft.strategy,
+            ...(recurrenceDraft.strategy === "BEFORE_DUE_DATE"
+              ? { daysBeforeDue: recurrenceDraft.daysBeforeDue }
+              : {}),
+          },
+        });
+        toast.success(
+          `Created recurring task "${res.series.template.title}"`
+        );
+      } else {
+        const created = await createTask(
+          {
+            workspaceId: activeWorkspaceId,
+            spaceId: targetList.spaceId,
+            folderId: targetList.folderId,
+            listId: targetList.id,
+            title: taskTitle.trim(),
+            description: taskDescription.trim() || undefined,
+            statusId: defaultStatusId || undefined,
+            priority: taskPriority,
+            assigneeIds: assigneeList,
+            startDate: parsedStart,
+            dueDate: parsedDue,
+            estimatedMinutes:
+              totalEstimatedMinutes > 0 ? totalEstimatedMinutes : undefined,
+          },
+          user.id
+        );
+        toast.success(`Created task "${created.title}"`);
+      }
+
       setTaskTitle("");
       setTaskDescription("");
       setTaskPriorityOverride(null);
@@ -212,6 +308,7 @@ export function QuickCreateDialog({
       setTaskDueDateOverride(null);
       setTaskEstimateHours("");
       setTaskEstimateMinutes("");
+      setIsRecurring(false);
       handleOpenChange(false);
     } catch (err) {
       toast.error(
@@ -334,7 +431,7 @@ export function QuickCreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Quick create</DialogTitle>
           <DialogDescription>
@@ -520,6 +617,46 @@ export function QuickCreateDialog({
                     onChange={(e) => setTaskDescription(e.target.value)}
                     placeholder="Optional acceptance criteria or context"
                   />
+                </div>
+
+                {/* Optional Recurrence Toggle */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/25 px-3 py-2">
+                    <label
+                      htmlFor="qc-task-repeat-toggle"
+                      className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
+                    >
+                      <Checkbox
+                        id="qc-task-repeat-toggle"
+                        checked={isRecurring}
+                        onCheckedChange={(checked) => {
+                          const enabled = checked === true;
+                          setIsRecurring(enabled);
+                          if (enabled) {
+                            setRecurrenceDraft(
+                              buildDefaultRecurrenceDraft(
+                                taskDueDate || defaultDueDate,
+                                user?.timezone
+                              )
+                            );
+                          }
+                        }}
+                      />
+                      <Repeat className="size-3.5 text-primary" />
+                      <span>Make this a recurring task</span>
+                    </label>
+                    {isRecurring && (
+                      <span className="text-[11px] text-primary">Enabled</span>
+                    )}
+                  </div>
+
+                  {isRecurring && (
+                    <RecurrenceConfigForm
+                      value={recurrenceDraft}
+                      onChange={setRecurrenceDraft}
+                      disabled={submitting}
+                    />
+                  )}
                 </div>
 
                 <DialogFooter className="pt-1">

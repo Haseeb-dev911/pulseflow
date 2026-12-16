@@ -115,6 +115,9 @@ export const updateTaskSchema = z
     customFieldValues: z.array(customFieldValueItemSchema).max(50).optional(),
     order: z.number().int().min(0).optional(),
     isArchived: z.boolean().optional(),
+    recurrenceEditScope: z
+      .enum(["THIS_ONLY", "THIS_AND_FUTURE", "ENTIRE_SERIES"])
+      .optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {

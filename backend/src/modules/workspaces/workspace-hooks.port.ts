@@ -21,7 +21,8 @@ export type ActivityEntityType =
   | "GOAL"
   | "FORM"
   | "WHITEBOARD"
-  | "AUTOMATION";
+  | "AUTOMATION"
+  | "RECURRING_TASK";
 
 export type NotificationType =
   | "TASK_ASSIGNED"
@@ -30,9 +31,18 @@ export type NotificationType =
   | "MENTION"
   | "DUE_SOON"
   | "WORKSPACE_INVITE"
-  | "GOAL_UPDATE";
+  | "GOAL_UPDATE"
+  | "TASK_RECURRING_GENERATED"
+  | "TASK_RECURRING_UPCOMING"
+  | "TASK_RECURRING_ENDED"
+  | "TASK_RECURRING_UPDATED";
 
-export type NotificationEntityType = "TASK" | "DOC" | "GOAL" | "WORKSPACE";
+export type NotificationEntityType =
+  | "TASK"
+  | "DOC"
+  | "GOAL"
+  | "WORKSPACE"
+  | "RECURRING_TASK";
 
 export interface BootstrapWorkspaceDefaultsInput {
   workspaceId: string;
@@ -73,6 +83,7 @@ export interface WorkspaceSnapshotDataResult {
   forms: unknown[];
   dashboards: unknown[];
   recentComments: unknown[];
+  recurringSeries?: unknown[];
 }
 
 export interface RecordActivityInput {
@@ -156,6 +167,7 @@ const defaultHooks: WorkspaceHooks = {
       forms: [],
       dashboards: [],
       recentComments: [],
+      recurringSeries: [],
     };
   },
   async recordActivity() {

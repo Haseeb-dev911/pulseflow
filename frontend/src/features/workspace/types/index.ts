@@ -10,6 +10,8 @@ import type {
   Goal,
   List,
   Notification,
+  RecurrenceEditScope,
+  RecurringTaskSeries,
   Role,
   Space,
   StatusCategory,
@@ -202,6 +204,7 @@ export type UpdateTaskInput = Partial<
   folderId?: string | null;
   dueDate?: string | null;
   startDate?: string | null;
+  recurrenceEditScope?: RecurrenceEditScope;
 };
 
 export interface InviteMemberInput {
@@ -277,4 +280,5 @@ export interface WorkspaceSnapshot {
   forms: Form[];
   dashboards: Dashboard[];
   recentComments?: CommentWithAuthor[];
+  recurringSeries?: RecurringTaskSeries[];
 }

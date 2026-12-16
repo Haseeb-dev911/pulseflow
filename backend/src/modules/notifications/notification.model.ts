@@ -13,6 +13,10 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   "DUE_SOON",
   "WORKSPACE_INVITE",
   "GOAL_UPDATE",
+  "TASK_RECURRING_GENERATED",
+  "TASK_RECURRING_UPCOMING",
+  "TASK_RECURRING_ENDED",
+  "TASK_RECURRING_UPDATED",
 ] as const;
 
 export const NOTIFICATION_ENTITY_TYPES: readonly NotificationEntityType[] = [
@@ -20,6 +24,7 @@ export const NOTIFICATION_ENTITY_TYPES: readonly NotificationEntityType[] = [
   "DOC",
   "GOAL",
   "WORKSPACE",
+  "RECURRING_TASK",
 ] as const;
 
 export interface INotification {

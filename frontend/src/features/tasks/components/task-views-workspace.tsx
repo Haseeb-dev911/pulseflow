@@ -174,6 +174,9 @@ export function TaskViewsWorkspace({
           tasks={filteredTasks}
           statuses={scopedStatuses}
           members={members}
+          spaceId={defaultSpaceId}
+          listId={defaultListId}
+          filters={filters}
           canCreateTask={canCreateTask}
           onOpenTask={setSelectedTaskId}
           onQuickCreateOnDate={(dateYmd) =>

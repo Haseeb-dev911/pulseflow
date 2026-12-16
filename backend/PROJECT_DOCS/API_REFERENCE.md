@@ -133,7 +133,7 @@
 | `PATCH` | `/tasks/reorder` | `task:update` + CSRF | `{ taskId, targetStatusId?, targetListId?, orderedTaskIds[] }` | `{ task, orderedTaskIds }` | `200` |
 | `POST` | `/tasks` | `task:create` (+ `task:assign` if assignees) + CSRF | `{ listId, spaceId?, folderId?, title, description?, statusId?, priority?, assigneeIds?, tags?, dueDate?, startDate?, estimatedMinutes?, storyPoints?, customFieldValues?, order? }` | `{ task }` | `201` |
 | `GET` | `/tasks/:taskId` | `task:view` | — | `{ task }` | `200` |
-| `PATCH` | `/tasks/:taskId` | `task:update` (+ `task:assign` if assignees change) + CSRF | Partial task update | `{ task }` | `200` |
+| `PATCH` | `/tasks/:taskId` | `task:update` (+ `task:assign` if assignees change) + CSRF | Partial task update + optional `recurrenceEditScope?` (`THIS_ONLY \| THIS_AND_FUTURE \| ENTIRE_SERIES`) | `{ task }` | `200` |
 | `DELETE` | `/tasks/:taskId` | `task:delete` + CSRF | — | `null` | `200` |
 | `POST` | `/tasks/:taskId/dependencies` | `task:update` + CSRF | `{ dependsOnTaskId }` | `{ dependency }` | `201` |
 | `DELETE` | `/tasks/:taskId/dependencies/:dependsOnTaskId` | `task:update` + CSRF | — | `null` | `200` |
@@ -149,6 +149,16 @@
 | `POST` | `/tasks/:taskId/attachments` | `task:update` + `uploadRateLimiter` + CSRF | Multipart form-data field `file` | `{ attachment }` | `201` |
 | `GET` | `/attachments/:attachmentId/download` | `task:view` + private space ACL | — | Binary file stream (`Content-Disposition: attachment`) | `200` |
 | `DELETE` | `/attachments/:attachmentId` | `task:view` + uploader or `task:update` + CSRF | — | `null` | `200` |
+| `GET` | `/recurring-tasks` | `task:view` (+ private space ACL) | Query: `spaceId?, listId?, status?, includeArchived?` | `{ series }` (`RecurringTaskSeriesDto[]`) | `200` |
+| `GET` | `/recurring-tasks/calendar-preview` | `task:view` (+ private space ACL) | Query: `from, to, spaceId?, listId?` | `{ occurrences }` (virtual upcoming repeat dates) | `200` |
+| `POST` | `/recurring-tasks` | `task:create` (+ `task:assign` if assignees) + CSRF | `{ listId, spaceId?, folderId?, sourceTaskId?, createInitialOccurrence?, template, schedule, generation }` | `{ series, initialTask? }` | `201` |
+| `GET` | `/recurring-tasks/:seriesId` | `task:view` (+ private space ACL) | — | `{ series, occurrences, upcomingDates }` | `200` |
+| `PATCH` | `/recurring-tasks/:seriesId` | `task:update` + creator/owner + CSRF | `{ editScope?, targetTaskId?, template?, schedule?, generation? }` | `{ series, updatedTaskCount }` | `200` |
+| `POST` | `/recurring-tasks/:seriesId/pause` | `task:update` + creator/owner + CSRF | — | `{ series }` | `200` |
+| `POST` | `/recurring-tasks/:seriesId/resume` | `task:update` + creator/owner + CSRF | — | `{ series }` | `200` |
+| `POST` | `/recurring-tasks/:seriesId/stop` | `task:update` + creator/owner + CSRF | — | `{ series }` | `200` |
+| `POST` | `/recurring-tasks/:seriesId/generate-now` | `task:create` + creator/owner + CSRF | — | `{ task, series, created }` | `200` |
+| `DELETE` | `/recurring-tasks/:seriesId` | `task:delete` + creator/owner + CSRF | Query: `deleteOccurrences?` (`true\|false`) | `null` | `200` |
 
 ---
 

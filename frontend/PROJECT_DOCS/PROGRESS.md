@@ -1,7 +1,7 @@
 # Progress Tracker — PulseFlow (`pulseflow-web`)
 
 **Last Updated:** 2026-12-16  
-**Current Milestone:** Phase 12 / Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations Complete  
+**Current Milestone:** Milestone 13 — Recurring Tasks Module Complete  
 **Next Milestone / Task:** Production Hardening & Final Deployment Prep
 
 ---
@@ -18,6 +18,7 @@
 | **Phases 08–11 — Docs, Goals, Forms & Whiteboards (`PHASE_07_ADVANCED_MODULES.md`)** | Tiptap collaborative Docs (slash commands, tables, checklists, Cloudinary images, versions/restore, comments, private sharing), Goals/OKRs (5 target types, auto task-progress recalculation, SVG history chart), Dynamic `@dnd-kit` Forms (15 fields, public `/f/[slug]`, Cloudinary uploads, CSV export, convert-to-task), and Collaborative Infinite Whiteboards (`PulseFlowCanvasEngine`, cursors, snapshots, spatial comments, entity cards) | `DONE` |
 | **Phase 12 — Custom Member Tags, Granular Permissions, Backend Automations & Regression Audit (`PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`)** | Workspace `MemberTagsSection` CRUD, `InviteMemberDialog` & `MemberAccessDialog` with Role + Custom Tag + `PermissionMatrixEditor` overrides, `resolveEffectivePermissions()` parity in `usePermissionCheck()` & `useNavigationState()`, `AcceptInvitationCard` extra/restricted access preview, read-only `AutomationActivityPanel` in `/settings`, and 23 predefined backend workflow rules | `DONE` |
 | **Audit — Global Search & Command Center (`GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md`)** | Read-only codebase audit of `GlobalSearchDialog`, `AppShell` `Ctrl+K`, `TopHeader`, `QuickCreateDialog`, `navigation.ts`, `workspace-service.ts`, and backend `/search` ACL gaps; full architectural, API, index, and milestone plan | `DONE` |
+| **Milestone 13 — Recurring Tasks Module (`RECURRING_TASKS_IMPLEMENTATION_REPORT.md`)** | Full-stack ClickUp-comparable recurring task series: DST-aware IANA schedules (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, `CUSTOM`), `ON_SCHEDULE`/`WHEN_COMPLETED`/`BEFORE_DUE_DATE`, `THIS_ONLY`/`THIS_AND_FUTURE`/`ENTIRE_SERIES` edit scopes, `RecurrenceSchedulerWorker` + lease locks, Calendar repeat previews, `QuickCreateDialog` & `TaskDetailDialog` UI, Socket.IO room sync | `DONE` |
 
 ---
 
@@ -59,3 +60,4 @@
 | 2026-12-10 | Phase 05 Workspace Hierarchy verification | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`, 0 errors/0 warnings), and `next build` (exit `0`, `23/23` static pages prerendered in `1251ms`) all passed. |
 | 2026-12-11 | Real-Time Socket.IO, Inbox Chat, My Tasks Timer & Team Workload | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`), and `next build` (exit `0`, `28/28` static pages prerendered) all passed. |
 | 2026-12-11 | Task Detail Modal, Dashboards Analytics, Persistent Timer, Profile/Password & Console Logging | `npm run typecheck`, `npm run lint`, `npm run build` | `typecheck` (exit `0`), `lint` (exit `0`), and `next build` verified cleanly across backend and frontend. |
+| 2026-12-16 | Milestone 13 — Recurring Tasks Module | `npm run typecheck`, `npm run lint`, `npm run build` (`BypassSandbox`) + backend Vitest suites | Frontend `typecheck`, `lint`, and `next build` (`28/28` routes) pass (`exit 0`); backend `typecheck`, `lint`, `build`, `unit/recurrence-schedule.test.ts` (`5/5`), and `integration/recurring-tasks.test.ts` (`4/4`) pass. |

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckSquare, Clock, Play, Plus, Square, Timer } from "lucide-react";
+import { CheckSquare, Clock, Play, Plus, Repeat, Square, Timer } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
@@ -242,6 +242,20 @@ export default function MyTasksPage() {
               >
                 {task.title}
               </span>
+              {task.recurrenceSeriesId && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 gap-1 border-primary/30 bg-primary/8 px-1.5 py-0 text-[10px] text-primary"
+                  title={`Recurring task${task.recurrenceOccurrenceNumber ? ` · Occurrence #${task.recurrenceOccurrenceNumber}` : ""}`}
+                >
+                  <Repeat className="size-2.5" />
+                  <span>
+                    {task.recurrenceOccurrenceNumber
+                      ? `#${task.recurrenceOccurrenceNumber}`
+                      : "Repeat"}
+                  </span>
+                </Badge>
+              )}
             </div>
 
             <div

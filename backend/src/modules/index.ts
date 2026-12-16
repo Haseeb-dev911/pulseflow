@@ -68,6 +68,9 @@ import {
   markInvitationNotificationsRead,
 } from "./notifications/notification.service.js";
 import { searchRouter } from "./search/search.routes.js";
+import { toRecurringTaskSeriesDto } from "./recurring-tasks/recurring-series.model.js";
+import { recurringSeriesRepository } from "./recurring-tasks/recurring-series.repository.js";
+import { recurringTasksRouter } from "./recurring-tasks/recurring-tasks.routes.js";
 import { toSpaceDto } from "./spaces/space.model.js";
 import { spaceRepository } from "./spaces/space.repository.js";
 import { spacesRouter } from "./spaces/space.routes.js";
@@ -212,6 +215,7 @@ export function ensureModulesInitialized(): void {
         formDocs,
         dashboardDocs,
         recentComments,
+        recurringSeriesDocs,
       ] = await Promise.all([
         folderRepository.findBySpaceIds(workspaceId, visibleSpaceIds),
         listRepository.findBySpaceIds(workspaceId, visibleSpaceIds),
@@ -256,6 +260,13 @@ export function ensureModulesInitialized(): void {
           canManageWorkspace,
           20
         ),
+        recurringSeriesRepository.listVisibleInWorkspace(
+          workspaceId,
+          visibleSpaceIds,
+          userId,
+          canManageWorkspace,
+          { includeArchived: false }
+        ),
       ]);
 
       const hydratedTasks = await taskService.hydrateTasks(workspaceId, taskDocs);
@@ -280,6 +291,9 @@ export function ensureModulesInitialized(): void {
         forms: formDocs.map((f) => toFormDto(f)),
         dashboards: dashboardDocs.map((d) => toDashboardDto(d)),
         recentComments,
+        recurringSeries: recurringSeriesDocs.map((r) =>
+          toRecurringTaskSeriesDto(r)
+        ),
       };
     },
 
@@ -311,6 +325,7 @@ export function ensureModulesInitialized(): void {
         formRepository.deleteAllInWorkspace(workspaceId, session),
         whiteboardRepository.deleteAllInWorkspace(workspaceId, session),
         memberTagRepository.deleteAllInWorkspace(workspaceId, session),
+        recurringSeriesRepository.deleteAllInWorkspace(workspaceId, session),
         cleanupWorkspaceAutomations(workspaceId),
         TeamModel.deleteMany({ workspaceId }, opts).exec(),
       ]);
@@ -358,6 +373,10 @@ apiV1Router.use("/workspaces/:workspaceId/lists", listsRouter);
 apiV1Router.use("/workspaces/:workspaceId/statuses", customStatusesRouter);
 apiV1Router.use("/workspaces/:workspaceId/custom-fields", customFieldsRouter);
 apiV1Router.use("/workspaces/:workspaceId/tasks", tasksRouter);
+apiV1Router.use(
+  "/workspaces/:workspaceId/recurring-tasks",
+  recurringTasksRouter
+);
 apiV1Router.use(
   "/workspaces/:workspaceId/tasks/:taskId/subtasks",
   subtasksRouter

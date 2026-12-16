@@ -17,13 +17,14 @@ Milestone completion tracker across **M1–M7**.
 | **M11** | **Phase 2 Advanced Modules & Cloudinary Fix (`documents/*`, `goals/*`, `forms/*`, `whiteboards/*`)** | **Complete** | Fixed duplicate blank `CLOUDINARY_*=` lines in `.env` & switched `STORAGE_PROVIDER=cloudinary` (verified live roundtrip); added Doc versions/comments/media/ACL, Goal 5 target types + auto `TaskService` recalc + history, 15-field Forms + public rate-limited `/public/forms/*` + uploads + CSV export + convert-to-task, and Whiteboard objects/snapshots/comments + Socket.IO `doc:*`/`whiteboard:*` rooms |
 | **M12** | **Custom Member Tags, Granular Permissions & Backend-Driven Workflow Automations + Post-Audit Fixes (`member-tags/*`, `memberships/*`, `invitations/*`, `automations/*`, `time-tracking/*`)** | **Complete** | `npm run typecheck`, `npm run lint`, and `npm run build` pass (`exit 0`); targeted `7/7` files (`41/41` tests including `time-tracking` and `tasks-dependencies`) pass; full `npm test` completes with zero worker crashes (`16/19` files, `92/95` tests passing; `3` documented pre-existing divergences) |
 | **Global Search Phase 01** | **Security & Search Backend Foundation (`modules/search/*`, `frontend/src/config/navigation.ts`)** | **Complete** | Extracted `search.repository.ts`, fixed Private Doc `visibility` leak, aligned Private-Space assigned/reporter Task parity, excluded `isArchived` across all 6 searchable models, unified `doc:view` across Docs/Whiteboards + nav, added aggregation member+tag search, unified ranked `items` + `counts` + `page`/`limit` pagination (`5/5` targeted Vitest files / `28/28` tests, `typecheck`, `lint`, `build` pass) |
+| **M13** | **Recurring Tasks Module (`modules/recurring-tasks/*`, `tasks/*`, `frontend/src/features/recurring-tasks/*`)** | **Complete** | `npm run typecheck`, `npm run lint`, and `npm run build` pass (`exit 0`); `RecurringTaskSeriesModel` (`recurring_task_series`) + `tasks` partial unique `{ workspaceId, recurrenceSeriesId, recurrenceOccurrenceNumber }` index; IANA DST schedule utility; `ON_SCHEDULE`/`WHEN_COMPLETED`/`BEFORE_DUE_DATE`; `THIS_ONLY`/`THIS_AND_FUTURE`/`ENTIRE_SERIES` edit scopes; `RecurrenceSchedulerWorker` + lease locks; Calendar upcoming previews + quick-create/task-detail UI; `unit/recurrence-schedule.test.ts` (`5/5`) & `integration/recurring-tasks.test.ts` (`4/4`) pass |
 
 ---
 
 ## Codebase Inventory Metrics
 
-- **Backend Source Modules:** 27 domain modules (`member-tags`, `automations` added) + `src/modules/index.ts`
-- **Mongoose Models / Collections:** 37 collections (`member_tags`, `automation_executions` added)
+- **Backend Source Modules:** 28 domain modules (`recurring-tasks` added) + `src/modules/index.ts`
+- **Mongoose Models / Collections:** 38 collections (`recurring_task_series` added)
 - **RBAC Matrix:** 5 roles (`OWNER`, `ADMIN`, `MANAGER`, `MEMBER`, `GUEST`), 37 permissions + per-member `customPermissions: { grant, deny }` overrides & workspace `member_tags`
-- **Automated Test Suites:** 20 `.test.ts` files (`integration/search.test.ts` added)
-- **Backend Documentation Files:** 21 Markdown files in `backend/PROJECT_DOCS/` (added `GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md` & `PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`)
+- **Automated Test Suites:** 22 `.test.ts` files (`unit/recurrence-schedule.test.ts` & `integration/recurring-tasks.test.ts` added)
+- **Backend Documentation Files:** 22 Markdown files in `backend/PROJECT_DOCS/` (added `GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md`, `PHASE_CUSTOM_TAGS_AND_AUTOMATIONS.md`, & `RECURRING_TASKS_IMPLEMENTATION_REPORT.md`)

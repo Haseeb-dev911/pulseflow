@@ -46,6 +46,7 @@ import {
   type TaskDto,
 } from "./task.model.js";
 import { taskRepository } from "./task.repository.js";
+import { recurringTasksService } from "../recurring-tasks/recurring-tasks.service.js";
 import type {
   CreateTaskDto,
   ListTasksQueryDto,
@@ -765,6 +766,20 @@ export class TaskService {
         setFields.folderId = targetFolderId;
       }
 
+      const scope = input.recurrenceEditScope;
+      if (
+        existing.recurrenceSeriesId &&
+        (!scope || scope === "THIS_ONLY") &&
+        (hasEditFieldUpdates || nextAssigneeIds !== undefined || nextWatcherIds !== undefined)
+      ) {
+        setFields.isRecurrenceDetached = true;
+      } else if (
+        existing.recurrenceSeriesId &&
+        (scope === "THIS_AND_FUTURE" || scope === "ENTIRE_SERIES")
+      ) {
+        setFields.isRecurrenceDetached = false;
+      }
+
       const doc = await taskRepository.updateByIdInWorkspace(
         workspaceId,
         taskId,
@@ -915,6 +930,49 @@ export class TaskService {
         payload: {
           task: updatedSnapshot,
           previousStatusId: existing.statusId.toString(),
+        },
+      });
+
+      if (existing.recurrenceSeriesId) {
+        await recurringTasksService
+          .handleTaskCompleted(workspaceId, taskId, actorId)
+          .catch(() => undefined);
+      }
+    }
+
+    if (
+      existing.recurrenceSeriesId &&
+      (input.recurrenceEditScope === "THIS_AND_FUTURE" ||
+        input.recurrenceEditScope === "ENTIRE_SERIES")
+    ) {
+      await recurringTasksService.syncSeriesFromTaskEdit({
+        workspaceId,
+        actorId,
+        canManageWorkspace,
+        canAssignTask,
+        isOwner,
+        taskId,
+        scope: input.recurrenceEditScope,
+        taskChanges: {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.description !== undefined
+            ? { description: input.description }
+            : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(nextAssigneeIds !== undefined
+            ? { assigneeIds: nextAssigneeIds }
+            : {}),
+          ...(nextWatcherIds !== undefined ? { watcherIds: nextWatcherIds } : {}),
+          ...(input.tags !== undefined ? { tags: hydrated.tags } : {}),
+          ...(input.estimatedMinutes !== undefined
+            ? { estimatedMinutes: input.estimatedMinutes }
+            : {}),
+          ...(input.storyPoints !== undefined
+            ? { storyPoints: input.storyPoints }
+            : {}),
+          ...(input.customFieldValues !== undefined
+            ? { customFieldValues: input.customFieldValues }
+            : {}),
         },
       });
     }
@@ -1318,6 +1376,12 @@ export class TaskService {
             previousStatusId: existing.statusId.toString(),
           },
         });
+
+        if (existing.recurrenceSeriesId) {
+          await recurringTasksService
+            .handleTaskCompleted(workspaceId, input.taskId, actorId)
+            .catch(() => undefined);
+        }
       }
     }
 

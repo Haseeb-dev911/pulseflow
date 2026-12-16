@@ -4,6 +4,22 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [0.8.0] — Recurring Tasks Module (`2026-12-16`)
+
+### Added
+- **Recurring Tasks Service, Store & Real-Time Sync (`src/features/recurring-tasks/`, `src/features/workspace/`, `src/components/providers/socket-sync-provider.tsx`):**
+  - Added typed REST client (`recurring-tasks-service.ts`), formatting/timezone helpers (`recurrence-format.ts`), Zustand `recurringSeries` state + actions, and Socket.IO listeners (`recurrence:created`, `recurrence:updated`, `recurrence:deleted`).
+- **Recurrence Configuration & Management UI (`src/features/recurring-tasks/components/`, `src/components/layout/quick-create-dialog.tsx`, `src/features/tasks/components/task-detail-dialog.tsx`):**
+  - Built `RecurrenceConfigForm` supporting `DAILY`, `WEEKLY`, `MONTHLY` (`DAY_OF_MONTH` / `LAST_DAY`), `YEARLY`, `CUSTOM`, IANA timezones, end conditions (`NEVER`, `END_DATE`, `AFTER_OCCURRENCES`), generation strategies (`ON_SCHEDULE`, `WHEN_COMPLETED`, `BEFORE_DUE_DATE`), and subtask template cloning.
+  - Integrated optional `"Make this a recurring task"` setup in `QuickCreateDialog` and full `<TaskRecurrencePanel />` + `Recurring #N` / `Customized` header badges + 3-option `RecurrenceEditScopeDialog` (`THIS_ONLY`, `THIS_AND_FUTURE`, `ENTIRE_SERIES`) inside `TaskDetailDialog`.
+- **Views & Calendar Repeat Previews (`src/features/tasks/components/`, `src/app/(app)/my-tasks/page.tsx`, `src/features/spaces/components/hierarchy-workspace.tsx`):**
+  - Added repeat badges across List, Kanban Board, Calendar, and My Tasks views, plus Calendar upcoming virtual repeat previews (`/recurring-tasks/calendar-preview`) and single-occurrence drag rescheduling (`recurrenceEditScope: "THIS_ONLY"`).
+
+### Documentation
+- Added `PROJECT_DOCS/RECURRING_TASKS_IMPLEMENTATION_REPORT.md` (mirrored in `backend/PROJECT_DOCS/`) and updated `PROGRESS.md` & `CHANGELOG.md`.
+
+---
+
 ## [Global Search Phase 01] — Permission Alignment & Backend Audit Update (`2026-12-16`)
 
 ### Fixed
