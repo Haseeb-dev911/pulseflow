@@ -4,6 +4,20 @@ Chronological milestone log for the PulseFlow Node.js + Express 5 + MongoDB back
 
 ---
 
+## [Global Search Phase 01] — Security & Search Backend Foundation (`2026-12-16`)
+- **Search Repository & Aggregation (`src/modules/search/repositories/search.repository.ts`):**
+  - Moved direct Mongoose queries out of `SearchService` into `SearchRepository` with explicit tenant, space-visibility, archival (`isArchived: { $ne: true }`), and pagination (`skip`/`limit` + exact totals) constraints.
+  - Replaced full-workspace in-memory membership loading with a MongoDB `$lookup` + `$facet` pipeline querying `workspace_memberships`, `users`, and `member_tags.name` with targeted `TeamModel` hydration for matched page IDs only.
+- **Security & Visibility Fixes (`search.repository.ts`, `search.service.ts`):**
+  - Enforced `Document.visibility: "PRIVATE"` (`authorId`, `collaboratorIds`, or `workspace:manage`) and `spaceId` scoping in `searchDocuments`.
+  - Aligned `searchTasks` with `TaskRepository.listPaginated` & `/snapshot` so private-space assignees (`assigneeIds`) and reporters (`reporterId`) retain search visibility while keeping all other private-space tasks hidden; added `description` matching.
+  - Excluded `isArchived: true` records across `Task`, `Space`, `Folder`, `List`, `Document`, and `Whiteboard`.
+  - Added `Whiteboard` search gated consistently by effective `doc:view`, private board ACL, and `isArchived !== true` (matching `whiteboard.routes.ts`, `socket.server.ts`, and `frontend/src/config/navigation.ts`).
+- **Unified Ranked & Paginated Contract (`search.validation.ts`, `search.controller.ts`, `search.service.ts`):**
+  - Added `types` filter (`TASK | SPACE | FOLDER | LIST | DOC | WHITEBOARD | MEMBER`), `page` (`1..100`), `limit` (`1..50`), deterministic relevance scoring (`items: SearchHitDto[]`), `counts`, `total`, and `PaginationMeta` (`meta`) while preserving all legacy top-level keys.
+- **Verification (`tests/integration/search.test.ts`):**
+  - Added 5 integration test suites verifying private docs, private-space assigned/reported tasks, archived exclusion, whiteboard `doc:view` consistency, cross-workspace isolation, custom tag search, ranking, pagination, and input validation (`5/5` targeted files / `28/28` tests passed; `typecheck`, `lint`, and `build` exited `0`).
+
 ## [Audit] — Global Search & Command Center Architecture & Security Audit (`2026-12-16`)
 - Authored read-only audit report ([GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md](./GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md)) inspecting `src/modules/search/`, all workspace collections, RBAC/ACL rules, MongoDB indexes, reusable mutation APIs, and Vitest test coverage with zero application code modifications.
 

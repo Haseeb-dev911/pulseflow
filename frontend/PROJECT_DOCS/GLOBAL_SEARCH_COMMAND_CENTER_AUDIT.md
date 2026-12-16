@@ -334,3 +334,73 @@ Follow existing Vitest + `MongoMemoryReplSet` (`backend/tests/setup.ts`) and `Te
 2. **MongoDB `$text` Index Limitations:** `$text` only supports whole-word stemming and does **not** match arbitrary middle substrings (`"auth"` won't match `"authentication"` under `$text` alone), and each collection supports at most 1 text index. Combining indexed `Task.key` prefix checks with `$text` OR bounded regex on pre-filtered `{ workspaceId, isArchived: false }` small/medium sets balances substring UX with safety.
 3. **16 MB & Large-Workspace Fan-Out:** Running 12 parallel collection queries per keystroke could stress MongoDB under high concurrency if un-debounced. Mitigate with mandatory `250–300ms` frontend debounce, `AbortSignal`, single-collection execution when `types` filter is selected, and route-level rate limiting.
 4. **Live Browser Command Shortcut Conflicts:** Ensure `Cmd/Ctrl+K` doesn't collide with Tiptap rich-text link shortcuts when editing a Doc unless intended, and confirm Next.js `cacheComponents` / static prerendering compatibility when adding query-param deep links inside `"use client"` views.
+
+---
+
+## Phase 01 Implementation Update — Security & Search Backend Foundation (`2026-12-16`)
+
+> **Phase 01 Status:** Completed (`backend/src/modules/search/` + `frontend/src/config/navigation.ts` permission alignment; frontend Command Center UI remains reserved for Phase 02+).
+
+### 1. Security & Visibility Bugs Fixed
+
+1. **Private Document Visibility (`Document.visibility`):**
+   - `SearchRepository.searchDocuments()` now enforces workspace-scoped space visibility (`spaceId: { $in: [...visibleSpaceIds, null] }`), excludes archived docs (`isArchived: { $ne: true }`), and restricts `visibility: "PRIVATE"` documents to `authorId === userId`, explicit `collaboratorIds` membership, or users holding `workspace:manage`.
+2. **Private-Space Task Visibility Parity:**
+   - `SearchRepository.searchTasks()` now mirrors `TaskRepository.listPaginated` and `/snapshot` rules: `{ $or: [{ spaceId: { $in: visibleSpaceIds } }, { assigneeIds: userId }, { reporterId: userId }] }` across `visibleSpaceIds` returned by `getVisibleSpaceIds(..., { isArchived: false })`.
+   - Assignees and reporters retain search access to their assigned/reported tasks inside private spaces without exposing any other tasks, spaces, or lists inside that private space.
+3. **Archived Resource Exclusion:**
+   - All 6 searchable domain models (`TaskModel`, `SpaceModel`, `FolderModel`, `ListModel`, `DocumentModel`, `WhiteboardModel`) now filter `isArchived: { $ne: true }` consistently across repository queries and space visibility lookup.
+4. **Whiteboard Permission Consistency (`doc:view`):**
+   - Resolved the mismatch where backend `whiteboard.routes.ts` + `socket.server.ts` enforced `doc:view` while `frontend/src/config/navigation.ts` checked `workspace:view`.
+   - Aligned `frontend/src/config/navigation.ts` (`/whiteboards`) to `requiredPermission: "doc:view"`, and gated `SearchRepository.searchWhiteboards()` behind `hasPermission(subject, "doc:view")`, `visibleSpaceIds`, `isArchived: { $ne: true }`, and private `authorId` / `collaboratorIds` / `workspace:manage` checks.
+
+### 2. Authorization Rules Enforced in Global Search
+
+| Resource / Action | Required Effective Permission | Additional Tenant & Visibility Scope |
+| :--- | :--- | :--- |
+| **Endpoint Access** | `workspace:view` | Active non-archived `Workspace` + `ACTIVE` `WorkspaceMembership` |
+| **Tasks (`TASK`)** | `task:view` | `isArchived !== true` AND (`spaceId in visibleSpaceIds` OR `assigneeIds` includes user OR `reporterId === user`) |
+| **Spaces (`SPACE`)** | `space:view` | `isArchived !== true` AND (public OR user in `memberIds` OR `workspace:manage`) |
+| **Folders / Lists (`FOLDER`, `LIST`)** | `space:view` | `isArchived !== true` AND `spaceId in visibleSpaceIds` |
+| **Docs (`DOC`)** | `doc:view` | `isArchived !== true` AND `spaceId in [...visibleSpaceIds, null]` AND (`visibility !== "PRIVATE"` OR `authorId === user` OR user in `collaboratorIds` OR `workspace:manage`) |
+| **Whiteboards (`WHITEBOARD`)** | `doc:view` | Mirrors Docs ACL (`isArchived !== true`, visible/null space, and private author/collaborator/`workspace:manage` guard) |
+| **Members (`MEMBER`)** | `member:view` | `inviteStatus === "ACTIVE"` scoped strictly to `workspaceId`; matches user name, email, job title, and workspace `member_tags.name` (tags grant zero permissions) |
+
+### 3. `SearchRepository` Responsibilities (`backend/src/modules/search/repositories/search.repository.ts`)
+
+- Extracted all direct Mongoose model access out of `SearchService` into `SearchRepository`:
+  - `searchTasks`, `searchSpaces`, `searchFolders`, `searchLists`, `searchDocuments`, `searchWhiteboards`, and `searchMembers`.
+- Each method accepts explicit ACL/tenant inputs (`workspaceId`, `userId`, `visibleSpaceIds`, `canManageWorkspace`), escaped `RegExp`, `skip`, and `limit`, returning `{ items, total }` with exact `countDocuments()` totals.
+- Replaced unbounded in-memory membership loading with a MongoDB aggregation pipeline (`$match` `workspace_memberships` -> `$lookup users` -> optional `$lookup member_tags` -> `$match` name/email/title/tag -> `$facet` sorted `items` + `total` count) followed by targeted `TeamModel.find(...)` hydration strictly for the matched page's user IDs.
+
+### 4. API Contract Changes (`GET /api/v1/workspaces/:workspaceId/search`)
+
+- **Query Parameters (`searchQuerySchema`):**
+  - `q`: trimmed search string (max `200`, default `""`).
+  - `types`: optional comma-separated or repeated array of `TASK | SPACE | FOLDER | LIST | DOC | WHITEBOARD | MEMBER` (invalid values return `400 VALIDATION_ERROR`).
+  - `page`: integer `1..100` (default `1`).
+  - `limit`: integer `1..50` (default `10`).
+- **Response Payload (`WorkspaceSearchResult` + `PaginationMeta`):**
+  - Preserves legacy top-level keys (`query`, `tasks`, `spaces`, `folders`, `lists`, `docs`, `members`) while adding `whiteboards`, unified ranked `items: SearchHitDto[]` (`id`, `type`, `title`, `subtitle`, `badge?`, `color?`, `href`, `score`, `updatedAt?`), per-type `counts: Record<SearchEntityType, number>`, `total`, and top-level `meta: { page, limit, total, totalPages }`.
+  - `SearchService` scores candidates deterministically (exact key/title -> prefix -> substring -> secondary tag/description/excerpt/email/customTag match + exponential recency tie-breaker) inside a bounded top-200 window (`MAX_MULTI_BUCKET_WINDOW = 200`) and hydrates only the final selected `Task` slice via `taskService.hydrateTasks()`.
+
+### 5. Automated Tests Added (`backend/tests/integration/search.test.ts`)
+
+Added 5 end-to-end integration & security suites covering 11+ scenarios:
+1. **Private Document & Collaborator ACL:** Verifies `PRIVATE` doc exclusion for non-collaborators, author visibility, `workspace:manage` owner visibility, and live unlock once added to `collaboratorIds`.
+2. **Private-Space Task Visibility:** Verifies assignees and removed-from-space reporters find their assigned/reported tasks inside a private space while unauthorized members and other private-space tasks/spaces/lists remain hidden (`0` leaks).
+3. **Archived Resource Exclusion:** Verifies archived spaces, folders, lists, tasks, documents, and whiteboards never appear while active counterparts remain searchable.
+4. **Whiteboard Permission Consistency (`doc:view`):** Verifies `customPermissions.deny: ["doc:view"]` returns `403` on `/whiteboards` and removes both `docs` and `whiteboards` from search while preserving shared & collaborator-only private whiteboards for authorized users.
+5. **Cross-Workspace Isolation, CustomTag Search, Pagination, Ranking & Validation:** Verifies `403` cross-workspace access and `0` foreign keyword hits, searching members by assigned `MemberTag.name`, exact title match ranking `#1` on page 1 across paginated single-type (`types=TASK&page=1&limit=2` / `page=2`), `400` errors on out-of-range limits/invalid `types`, and safe escaping of regex metacharacters.
+
+- **Verified Checks (Post-Final Edit):**
+  - Backend: `npm run typecheck` (`0`), `npm run lint` (`0`), `npm run build` (`0`).
+  - Targeted Vitest (`--maxWorkers=1`): `5/5` files passed, `28/28` tests passed (`search.test.ts` `5/5`, `security.test.ts` `10/10`, `advanced-modules.test.ts` `4/4`, `engagement-modules.test.ts` `5/5`, `member-tags-permissions.test.ts` `4/4`).
+  - Frontend: `npm run typecheck` (`0`), `npm run lint` (`0`).
+
+### 6. Remaining Limitations (Deferred to Phase 02+)
+
+- `Goal`, `Form`, `Dashboard`, `Comment`, `Team`, and `ChatRoom` entities are not yet included in `SearchRepository` (scheduled for Phase 02 multi-entity expansion).
+- Multi-type merged ranking and single-type relevance windowing operate within a bounded top-200 candidate cap per bucket (`MAX_MULTI_BUCKET_WINDOW = 200`); deep single-type pagination past item `200` falls back to MongoDB `{ updatedAt: -1, _id: -1 }` order.
+- Substring matching uses escaped case-insensitive `RegExp` on tenant/visibility-filtered collections rather than Atlas Search (`$search`) until hosted Atlas Search indexes are provisioned.
+- Frontend `GlobalSearchDialog` and `cmdk` Command Center integration have not yet been implemented (explicitly excluded from Phase 01 backend scope).

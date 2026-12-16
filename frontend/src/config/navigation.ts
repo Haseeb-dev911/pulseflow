@@ -108,7 +108,7 @@ export const PRIMARY_NAV_ITEMS: readonly NavItem[] = [
     href: "/whiteboards",
     icon: "PenTool",
     section: "WORKSPACE",
-    requiredPermission: "workspace:view",
+    requiredPermission: "doc:view",
     description: "Collaborative spatial canvases and architecture diagrams.",
   },
   {

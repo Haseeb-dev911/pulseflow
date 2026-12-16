@@ -208,7 +208,7 @@
 | `PUT` | `/whiteboards/:boardId/objects/batch` | `doc:edit` + CSRF | `{ upsertObjects, deleteClientIds }` | `{ whiteboard, objects }` | `200` |
 | `GET` / `POST` / `POST restore` | `/whiteboards/:boardId/snapshots...` | `doc:view` / `doc:edit` + CSRF | Named snapshots & transactional restore | `{ snapshots }` / `{ snapshot }` / `{ whiteboard, objects }` | `200`/`201` |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/whiteboards/:boardId/comments...` | `doc:view` / `comment:create` + CSRF | Spatial canvas comments | `{ comments }` / `{ comment }` | `200`/`201` |
-| `GET` | `/search` | `workspace:view` | Query: `q?, limit?` (1..50, default 10) | `{ query, tasks, spaces, folders, lists, docs, members }` | `200` |
+| `GET` | `/search` | `workspace:view` (+ per-entity ACLs & `doc:view`) | Query: `q?, types?` (`TASK\|SPACE\|FOLDER\|LIST\|DOC\|WHITEBOARD\|MEMBER`), `page?` (`1..100`), `limit?` (`1..50`) | `{ query, tasks, spaces, folders, lists, docs, whiteboards, members, items, counts, total }` (`meta`) | `200` |
 | `GET` | `/chat/rooms` | `workspace:view` | — | `{ rooms }` | `200` |
 | `POST` | `/chat/rooms/direct` | `workspace:view` + CSRF | `{ targetUserId }` | `{ room }` | `201` |
 | `GET` | `/chat/rooms/:roomId/messages` | `workspace:view` | Query: `limit?` (1..200) | `{ messages }` | `200` |

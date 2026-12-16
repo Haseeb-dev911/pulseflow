@@ -4,6 +4,17 @@ All notable verified changes to `pulseflow-web` are recorded here.
 
 ---
 
+## [Global Search Phase 01] — Permission Alignment & Backend Audit Update (`2026-12-16`)
+
+### Fixed
+- **Whiteboard Navigation RBAC Consistency (`src/config/navigation.ts`):**
+  - Updated `/whiteboards` in `PRIMARY_NAV_ITEMS` from `requiredPermission: "workspace:view"` to `requiredPermission: "doc:view"` so sidebar visibility matches `backend/src/modules/whiteboards/whiteboard.routes.ts`, Socket.IO whiteboard rooms, and Phase 01 Global Search ACLs under one consistent rule without weakening backend authorization.
+
+### Documentation
+- Updated `PROJECT_DOCS/GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md` (mirrored in `backend/PROJECT_DOCS/`) with Phase 01 backend security fixes, `SearchRepository` extraction, unified ranked/paginated `/search` contract, test results (`28/28` targeted Vitest tests + `frontend` `typecheck`/`lint` `0`), and Phase 02+ roadmap.
+
+---
+
 ## [Audit] — Global Search & Command Center Codebase Audit (`2026-12-16`)
 - Added read-only full-stack audit report (`frontend/PROJECT_DOCS/GLOBAL_SEARCH_COMMAND_CENTER_AUDIT.md`, mirrored in `backend/PROJECT_DOCS/`) covering existing shell/shortcut wiring, missing `cmdk`/`searchWorkspace()`/deep-link pieces, backend ACL gaps, proposed REST contracts, MongoDB indexes, testing plan, and 5-milestone rollout. Zero code files modified.
 

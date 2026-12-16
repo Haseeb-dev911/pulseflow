@@ -11,13 +11,13 @@ export async function searchWorkspaceController(
 ): Promise<void> {
   try {
     const query = getValidatedQuery<SearchQueryDto>(req);
-    const results = await searchService.searchWorkspace(
+    const { result, meta } = await searchService.searchWorkspace(
       req.workspace!.id,
       req.user!.id,
       req.membership!,
       query
     );
-    sendSuccess(res, results, "Search completed successfully.");
+    sendSuccess(res, result, "Search completed successfully.", 200, meta);
   } catch (error) {
     next(error);
   }
