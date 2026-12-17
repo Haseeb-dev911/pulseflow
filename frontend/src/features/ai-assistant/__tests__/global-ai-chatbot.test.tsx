@@ -13,6 +13,7 @@ import { useAuthStore } from "@/features/auth/store/auth-store";
 import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { ApiError } from "@/lib/api-client";
 import { GlobalAiChatbot } from "../components/global-ai-chatbot";
+import { SafeMarkdown } from "../components/safe-markdown";
 import * as aiService from "../services/ai-assistant-service";
 import {
   clampButtonPosition,
@@ -253,6 +254,18 @@ describe("GlobalAiChatbot & Draggable Floating Positioning", () => {
       isInitialized: true,
     });
 
+    vi.spyOn(aiService, "fetchWorkspaceAiSummary").mockResolvedValueOnce({
+      workspaceId: "ws-123",
+      timezone: "UTC",
+      dueTodayCount: 1,
+      overdueCount: 0,
+      pendingCount: 1,
+      inProgressCount: 0,
+      urgentCount: 1,
+      blockedCount: 0,
+      canViewTasks: true,
+    });
+
     const workspaceSpy = vi
       .spyOn(aiService, "sendWorkspaceAiMessage")
       .mockResolvedValueOnce({
@@ -299,5 +312,133 @@ describe("GlobalAiChatbot & Draggable Floating Positioning", () => {
       name: /PF-12 Ship Vector Index/i,
     });
     expect(citationLink).toHaveAttribute("href", "/my-tasks?taskId=task-99");
+  });
+
+  it("renders SafeMarkdown tables, lists, code blocks, safe links, and neutralizes javascript URLs", () => {
+    const md = [
+      "### Summary",
+      "",
+      "- **Urgent** item with `inline-code`",
+      "",
+      "| Task | Priority |",
+      "| --- | --- |",
+      "| PF-10 | URGENT |",
+      "",
+      "[Open Docs](/docs) and [Unsafe](javascript:alert(1))",
+    ].join("\n");
+
+    render(<SafeMarkdown content={md} />);
+
+    expect(screen.getByText("Summary")).toBeInTheDocument();
+    expect(screen.getByText("Urgent")).toBeInTheDocument();
+    expect(screen.getByText("inline-code")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText("PF-10")).toBeInTheDocument();
+
+    const safeLink = screen.getByRole("link", { name: "Open Docs" });
+    expect(safeLink).toHaveAttribute("href", "/docs");
+    expect(
+      screen.queryByRole("link", { name: "Unsafe" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Unsafe/)).toBeInTheDocument();
+  });
+
+  it("fetches proactive workload summary only in authenticated workspace mode and skips it for guests", async () => {
+    const summarySpy = vi
+      .spyOn(aiService, "fetchWorkspaceAiSummary")
+      .mockResolvedValue({
+        workspaceId: "ws-123",
+        timezone: "UTC",
+        dueTodayCount: 2,
+        overdueCount: 1,
+        pendingCount: 4,
+        inProgressCount: 2,
+        urgentCount: 1,
+        blockedCount: 1,
+        canViewTasks: true,
+      });
+
+    // 1. Guest mode never calls summary endpoint
+    const guestRender = render(<GlobalAiChatbot />);
+    fireEvent.click(screen.getByTestId("ai-floating-button"));
+    expect(summarySpy).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("ai-workload-summary")
+    ).not.toBeInTheDocument();
+    guestRender.unmount();
+
+    // 2. Authenticated workspace mode loads summary bar cleanly
+    useAuthStore.setState({
+      isAuthenticated: true,
+      hasHydrated: true,
+      hasCompletedOnboarding: true,
+      user: {
+        id: "user-1",
+        name: "Haseeb",
+        email: "haseeb@example.com",
+        role: "OWNER",
+        title: "Engineer",
+        avatarColor: "#6366f1",
+        initials: "HA",
+        timezone: "UTC",
+        status: "ACTIVE",
+        emailVerified: true,
+        hasCompletedOnboarding: true,
+        createdAt: new Date().toISOString(),
+        lastActiveAt: new Date().toISOString(),
+      },
+    });
+    useWorkspaceStore.setState({
+      workspaces: [
+        {
+          id: "ws-123",
+          name: "Engineering HQ",
+          slug: "eng-hq",
+          description: "",
+          logoColor: "#6366f1",
+          logoInitials: "EH",
+          plan: "PRO",
+          ownerId: "user-1",
+          defaultStatusIds: [],
+          memberCount: 3,
+          isArchived: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      activeWorkspaceId: "ws-123",
+      isInitialized: true,
+    });
+
+    const chatSpy = vi
+      .spyOn(aiService, "sendWorkspaceAiMessage")
+      .mockResolvedValueOnce({
+        answer: "I'm here to help with PulseFlow.",
+        mode: "GUARDRAIL",
+        model: "gemini-2.5-flash",
+        citations: [],
+        guardrailBlocked: true,
+      });
+
+    render(<GlobalAiChatbot />);
+    fireEvent.click(screen.getByTestId("ai-floating-button"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-workload-summary")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("2 due today")).toBeInTheDocument();
+    expect(screen.getByText("1 overdue")).toBeInTheDocument();
+    expect(screen.getByText("1 blocked")).toBeInTheDocument();
+    expect(summarySpy).toHaveBeenCalledWith("ws-123");
+
+    fireEvent.click(screen.getByText("1 blocked"));
+    await waitFor(() => {
+      expect(screen.getByText("PulseFlow Assistant")).toBeInTheDocument();
+    });
+    expect(chatSpy).toHaveBeenCalledWith("ws-123", {
+      message: "Which of my tasks are blocked?",
+      history: [],
+    });
   });
 });

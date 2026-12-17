@@ -2,6 +2,7 @@ import mongoose, { type PipelineStage } from "mongoose";
 import { env, isTest } from "../../config/env.js";
 import { AppError, ErrorCode } from "../../shared/errors/app-error.js";
 import {
+  buildAtlasVectorIndexDefinition,
   DEFAULT_RAG_VECTOR_COLLECTION,
   getRagChunkModel,
   type IRagChunkDocument,
@@ -9,6 +10,7 @@ import {
 } from "../schemas/rag-chunk.schema.js";
 import type {
   AtlasVectorIndexStatus,
+  DocClassification,
   RagRetrievedChunk,
   RagSourceType,
   RagVectorRecordInput,
@@ -16,7 +18,8 @@ import type {
 } from "../types/rag.types.js";
 
 export interface VectorSearchParams {
-  workspaceId: string;
+  workspaceId?: string;
+  workspaceIds?: readonly string[];
   queryEmbedding: number[];
   limit: number;
   numCandidates?: number;
@@ -32,6 +35,9 @@ interface VectorSearchAggregateRow {
   parentSourceId?: mongoose.Types.ObjectId | null;
   spaceId?: mongoose.Types.ObjectId | null;
   visibility: RagVisibility;
+  sourcePath?: string | null;
+  featureModule?: string | null;
+  docClassification?: DocClassification | null;
   isArchived: boolean;
   chunkIndex: number;
   title: string;
@@ -54,6 +60,9 @@ function toRagChunkPersistenceFields(
       : null,
     spaceId: input.spaceId ? new mongoose.Types.ObjectId(input.spaceId) : null,
     visibility: input.visibility,
+    sourcePath: input.sourcePath ?? null,
+    featureModule: input.featureModule ?? null,
+    docClassification: input.docClassification ?? null,
     isArchived: input.isArchived,
     chunkIndex: input.chunkIndex,
     title: input.title,
@@ -94,6 +103,9 @@ function toRetrievedChunk(row: VectorSearchAggregateRow): RagRetrievedChunk {
     parentSourceId: row.parentSourceId ? row.parentSourceId.toString() : null,
     spaceId: row.spaceId ? row.spaceId.toString() : null,
     visibility: row.visibility,
+    sourcePath: row.sourcePath ?? null,
+    featureModule: row.featureModule ?? null,
+    docClassification: row.docClassification ?? null,
     isArchived: Boolean(row.isArchived),
     chunkIndex: row.chunkIndex,
     title: row.title,
@@ -217,6 +229,61 @@ export class RagVectorRepository {
       .exec();
   }
 
+  async findByWorkspaceAndSourceType(
+    workspaceId: string,
+    sourceType: RagSourceType
+  ): Promise<
+    Array<{
+      sourceId: string;
+      sourcePath: string | null;
+      chunkIndex: number;
+      contentHash: string;
+    }>
+  > {
+    const rows = await getRagChunkModel()
+      .find({
+        workspaceId: new mongoose.Types.ObjectId(workspaceId),
+        sourceType,
+      })
+      .select({ sourceId: 1, sourcePath: 1, chunkIndex: 1, contentHash: 1 })
+      .sort({ sourceId: 1, chunkIndex: 1 })
+      .lean()
+      .exec();
+
+    return rows.map((row) => ({
+      sourceId: row.sourceId.toString(),
+      sourcePath: row.sourcePath ?? null,
+      chunkIndex: row.chunkIndex,
+      contentHash: row.contentHash,
+    }));
+  }
+
+  async deleteByWorkspaceAndSourceIds(
+    workspaceId: string,
+    sourceType: RagSourceType,
+    sourceIds: readonly string[]
+  ): Promise<number> {
+    if (sourceIds.length === 0) return 0;
+    const result = await getRagChunkModel()
+      .deleteMany({
+        workspaceId: new mongoose.Types.ObjectId(workspaceId),
+        sourceType,
+        sourceId: {
+          $in: sourceIds.map((id) => new mongoose.Types.ObjectId(id)),
+        },
+      })
+      .exec();
+    return result.deletedCount ?? 0;
+  }
+
+  async listStagingCollections(): Promise<string[]> {
+    const db = mongoose.connection.db;
+    if (!db) return [];
+    const cols = await db.listCollections().toArray();
+    const prefix = this.getStagingCollectionPrefix();
+    return cols.map((c) => c.name).filter((name) => name.startsWith(prefix));
+  }
+
   async deleteMany(
     filter: Record<string, unknown>,
     collectionName?: string
@@ -305,6 +372,9 @@ export class RagVectorRepository {
           parentSourceId,
           spaceId,
           visibility,
+          sourcePath,
+          featureModule,
+          docClassification,
           isArchived,
           chunkIndex,
           title,
@@ -332,6 +402,9 @@ export class RagVectorRepository {
                 parentSourceId,
                 spaceId,
                 visibility,
+                sourcePath: sourcePath ?? null,
+                featureModule: featureModule ?? null,
+                docClassification: docClassification ?? null,
                 isArchived,
                 chunkIndex,
                 title,
@@ -469,9 +542,45 @@ export class RagVectorRepository {
     }
   }
 
+  async ensureAtlasVectorIndex(
+    waitReadyMs = 20_000
+  ): Promise<
+    AtlasVectorIndexStatus & { createdNow?: boolean; createError?: string }
+  > {
+    const current = await this.checkVectorIndexStatus();
+    if (current.exists || !current.supportsSearchIndexCheck) {
+      return current;
+    }
+
+    try {
+      const liveModel = getRagChunkModel();
+      const def = buildAtlasVectorIndexDefinition();
+      await liveModel.collection.createSearchIndex({
+        name: def.name,
+        type: "vectorSearch",
+        definition: def.definition,
+      });
+
+      const deadline = Date.now() + waitReadyMs;
+      let latest = await this.checkVectorIndexStatus();
+      while (!latest.ready && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        latest = await this.checkVectorIndexStatus();
+      }
+      return { ...latest, createdNow: true };
+    } catch (error) {
+      return {
+        ...current,
+        createdNow: false,
+        createError: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
   /**
    * Executes semantic retrieval via MongoDB Atlas `$vectorSearch` pre-filtered by
-   * `workspaceId`, `isArchived: false`, allowed `sourceType`s, and optional `spaceId`.
+   * `workspaceId` (or `workspaceIds`), `isArchived: false`, allowed `sourceType`s,
+   * and optional `spaceId`.
    *
    * Note: In `NODE_ENV=test` with `MongoMemoryReplSet` (which lacks Atlas's `mongot`
    * `$vectorSearch` stage), falls back ONLY in tests to an exact workspace-filtered
@@ -482,9 +591,21 @@ export class RagVectorRepository {
       return [];
     }
 
-    const workspaceObjId = new mongoose.Types.ObjectId(params.workspaceId);
+    const rawIds = params.workspaceIds?.length
+      ? Array.from(new Set(params.workspaceIds))
+      : params.workspaceId
+        ? [params.workspaceId]
+        : [];
+    if (rawIds.length === 0) {
+      return [];
+    }
+
+    const workspaceObjIds = rawIds.map((id) => new mongoose.Types.ObjectId(id));
     const filter: Record<string, unknown> = {
-      workspaceId: workspaceObjId,
+      workspaceId:
+        workspaceObjIds.length === 1
+          ? workspaceObjIds[0]
+          : { $in: workspaceObjIds },
       isArchived: false,
       sourceType: { $in: [...params.allowedSourceTypes] },
     };
@@ -515,6 +636,9 @@ export class RagVectorRepository {
           parentSourceId: 1,
           spaceId: 1,
           visibility: 1,
+          sourcePath: 1,
+          featureModule: 1,
+          docClassification: 1,
           isArchived: 1,
           chunkIndex: 1,
           title: 1,
@@ -565,6 +689,9 @@ export class RagVectorRepository {
         parentSourceId: 1,
         spaceId: 1,
         visibility: 1,
+        sourcePath: 1,
+        featureModule: 1,
+        docClassification: 1,
         isArchived: 1,
         chunkIndex: 1,
         title: 1,

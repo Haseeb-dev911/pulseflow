@@ -3,6 +3,7 @@ import type {
   AiSourceType,
   GuestChatResponse,
   WorkspaceChatResponse,
+  WorkspaceWorkloadSummary,
 } from "../types/ai-assistant.types";
 
 export interface EphemeralChatTurn {
@@ -40,5 +41,13 @@ export async function sendWorkspaceAiMessage(
   return apiClient.post<WorkspaceChatResponse>(
     `/workspaces/${workspaceId}/ai/chat`,
     payload
+  );
+}
+
+export async function fetchWorkspaceAiSummary(
+  workspaceId: string
+): Promise<WorkspaceWorkloadSummary> {
+  return apiClient.get<WorkspaceWorkloadSummary>(
+    `/workspaces/${workspaceId}/ai/summary`
   );
 }

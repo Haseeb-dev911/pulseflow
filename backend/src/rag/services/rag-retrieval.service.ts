@@ -18,6 +18,7 @@ import {
 } from "../prompts/system-prompts.js";
 import { ragVectorRepository } from "../repositories/rag-vector.repository.js";
 import {
+  SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
   type RagAclContext,
   type RagChatRequest,
   type RagChatResponse,
@@ -31,20 +32,21 @@ import {
 } from "../types/rag.types.js";
 import { embeddingService } from "./embedding.service.js";
 import { geminiService } from "./gemini.service.js";
+import {
+  PULSEFLOW_REDIRECT_MESSAGE,
+  ragGuardrailService,
+} from "./rag-guardrail.service.js";
 import { ragStructuredQueryService } from "./rag-structured-query.service.js";
 
 const STRUCTURED_PATTERN =
-  /\b(how many|count|total|assigned to me|my tasks|my pending|pending tasks|overdue|due today|due this week|task status|current status|how many projects|my projects|show my|list my|workload)\b/i;
+  /\b(how many|count|total|assigned to me|my tasks|my pending|pending tasks|overdue|due today|due this week|in progress|working on|blocked|blocker|blockers|highest priority|prioritize|task status|current status|how many projects|my projects|show my|list my|workload)\b/i;
 
 const SEMANTIC_PATTERN =
-  /\b(explain|summarize|summary|what does|how do|how does|architecture|documentation|document|design|decision|notes|why did|template|templates|dependency|dependencies|comment|comments|discussion)\b/i;
-
-const GUEST_PRIVATE_QUERY_PATTERN =
-  /\b(my tasks|my pending|assigned to me|overdue tasks|my projects|my workspace|our workspace|our tasks|my documents|my goals|private docs|database|collection|mongo|user id|other user|show tasks)\b/i;
+  /\b(explain|summarize|summary|what does|how do|how does|architecture|documentation|document|design|decision|notes|why did|template|templates|dependency|dependencies|comment|comments|discussion|kanban|calendar|timeline|goal|goals|form|forms|whiteboard|recurring|rbac|permission)\b/i;
 
 export function classifyQueryIntent(
   message: string
-): Exclude<RagQueryMode, "GUEST"> {
+): Exclude<RagQueryMode, "GUEST" | "GUARDRAIL"> {
   const isStructured = STRUCTURED_PATTERN.test(message);
   const isSemantic = SEMANTIC_PATTERN.test(message);
 
@@ -53,7 +55,7 @@ export function classifyQueryIntent(
   return "RAG";
 }
 
-function getPermittedSourceTypes(acl: RagAclContext): RagSourceType[] {
+function getPermittedWorkspaceSourceTypes(acl: RagAclContext): RagSourceType[] {
   const allowed: RagSourceType[] = [];
   if (hasPermission(acl, "task:view")) {
     allowed.push("TASK", "TASK_COMMENT");
@@ -68,6 +70,27 @@ function getPermittedSourceTypes(acl: RagAclContext): RagSourceType[] {
     allowed.push("SPACE");
   }
   return allowed;
+}
+
+function isApprovedPublicProductChunk(chunk: RagRetrievedChunk): boolean {
+  return (
+    chunk.workspaceId === SYSTEM_PRODUCT_DOC_WORKSPACE_ID &&
+    chunk.sourceType === "PRODUCT_DOC" &&
+    chunk.visibility === "PUBLIC_PRODUCT" &&
+    chunk.docClassification === "PUBLIC_PRODUCT" &&
+    !chunk.isArchived
+  );
+}
+
+function buildProductDocHref(chunk: RagRetrievedChunk): string {
+  const mod = (chunk.featureModule ?? "").toLowerCase();
+  const src = (chunk.sourcePath ?? "").toLowerCase();
+  if (mod.includes("task view") || src.includes("multi_view")) return "/spaces";
+  if (mod.includes("template")) return "/templates";
+  if (mod.includes("recurring") || mod.includes("task")) return "/my-tasks";
+  if (mod.includes("invitation")) return "/people";
+  if (mod.includes("collaboration")) return "/docs";
+  return "/dashboard";
 }
 
 function buildCitationHref(chunk: RagRetrievedChunk): string {
@@ -89,7 +112,9 @@ function buildCitationHref(chunk: RagRetrievedChunk): string {
     case "SPACE":
       return "/spaces";
     case "WHITEBOARD":
-      return `/whiteboards`;
+      return "/whiteboards";
+    case "PRODUCT_DOC":
+      return buildProductDocHref(chunk);
   }
 }
 
@@ -119,14 +144,20 @@ export class RagRetrievalService {
       );
     }
 
-    const permittedTypes = getPermittedSourceTypes(acl);
+    const permittedWorkspaceTypes = getPermittedWorkspaceSourceTypes(acl);
     const requestedTypes = request.scope?.sourceTypes;
-    const allowedSourceTypes =
+    const allowedWorkspaceTypes =
       requestedTypes && requestedTypes.length > 0
-        ? requestedTypes.filter((t) => permittedTypes.includes(t))
-        : permittedTypes;
+        ? requestedTypes.filter((t) => permittedWorkspaceTypes.includes(t))
+        : permittedWorkspaceTypes;
 
-    if (allowedSourceTypes.length === 0) {
+    const wantsProductDocs =
+      !request.scope?.spaceId &&
+      (!requestedTypes ||
+        requestedTypes.length === 0 ||
+        requestedTypes.includes("PRODUCT_DOC"));
+
+    if (allowedWorkspaceTypes.length === 0 && !wantsProductDocs) {
       return [];
     }
 
@@ -134,26 +165,47 @@ export class RagRetrievalService {
       taskType: "RETRIEVAL_QUERY",
     });
 
-    const candidateChunks = await ragVectorRepository.vectorSearch({
-      workspaceId: acl.workspaceId,
-      queryEmbedding,
-      limit: 24,
-      numCandidates: 80,
-      allowedSourceTypes,
-      spaceId: request.scope?.spaceId,
-    });
+    const [workspaceCandidates, productDocCandidates] = await Promise.all([
+      allowedWorkspaceTypes.length > 0
+        ? ragVectorRepository.vectorSearch({
+            workspaceId: acl.workspaceId,
+            queryEmbedding,
+            limit: 24,
+            numCandidates: 80,
+            allowedSourceTypes: allowedWorkspaceTypes,
+            spaceId: request.scope?.spaceId,
+          })
+        : Promise.resolve([]),
+      wantsProductDocs
+        ? ragVectorRepository.vectorSearch({
+            workspaceId: SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+            queryEmbedding,
+            limit: 4,
+            numCandidates: 24,
+            allowedSourceTypes: ["PRODUCT_DOC"],
+          })
+        : Promise.resolve([]),
+    ]);
 
-    if (candidateChunks.length === 0) {
-      return [];
-    }
+    const verifiedWorkspace =
+      workspaceCandidates.length > 0
+        ? await this.verifyChunksAuthorization(
+            acl,
+            canManageWorkspace,
+            workspaceCandidates
+          )
+        : [];
 
-    const verified = await this.verifyChunksAuthorization(
-      acl,
-      canManageWorkspace,
-      candidateChunks
+    const verifiedProductDocs = productDocCandidates.filter(
+      isApprovedPublicProductChunk
     );
 
-    return verified.slice(0, 8);
+    const workspaceTake = verifiedWorkspace.slice(0, 6);
+    const productBudget = Math.max(0, 8 - workspaceTake.length);
+    return [
+      ...workspaceTake,
+      ...verifiedProductDocs.slice(0, productBudget),
+    ];
   }
 
   /**
@@ -332,6 +384,22 @@ export class RagRetrievalService {
     acl: RagAclContext,
     request: RagChatRequest
   ): Promise<RagChatResponse> {
+    const guardrail = ragGuardrailService.evaluate({
+      message: request.message,
+      isAuthenticated: true,
+      history: request.history,
+    });
+
+    if (guardrail.decision !== "ALLOW") {
+      return {
+        answer: guardrail.reply ?? PULSEFLOW_REDIRECT_MESSAGE,
+        mode: "GUARDRAIL",
+        citations: [],
+        model: geminiService.getConfiguredModel(),
+        guardrailBlocked: guardrail.decision !== "GREETING",
+      };
+    }
+
     const mode = classifyQueryIntent(request.message);
     let structuredSummary = "";
     let structuredCitations: RagCitation[] = [];
@@ -357,7 +425,7 @@ export class RagRetrievalService {
       }
     }
 
-    const history: RagConversationTurn[] = (request.history ?? []).slice(-8);
+    const history: RagConversationTurn[] = (request.history ?? []).slice(-10);
 
     const userPrompt = buildGroundedUserPrompt({
       userQuestion: request.message,
@@ -383,7 +451,11 @@ export class RagRetrievalService {
     }));
 
     const citations =
-      vectorCitations.length > 0 ? vectorCitations : structuredCitations;
+      structuredCitations.length > 0 && mode === "STRUCTURED"
+        ? structuredCitations
+        : vectorCitations.length > 0
+          ? vectorCitations
+          : structuredCitations;
 
     return {
       answer: geminiResult.text,
@@ -391,38 +463,83 @@ export class RagRetrievalService {
       citations,
       model: geminiResult.model,
       usage: geminiResult.usage,
+      guardrailBlocked: false,
     };
   }
 
   /**
    * Public Guest AI assistant path.
-   * NEVER touches MongoDB collections, workspace data, or RAG vectors.
+   * Rejects private/off-topic/security prompts before any retrieval or LLM call.
+   * Only retrieves verified `PUBLIC_PRODUCT` documentation chunks plus curated static guide.
+   * NEVER accesses tenant workspaces, tasks, goals, user profiles, or private collections.
    */
   async answerGuestQuestion(
     request: RagGuestChatRequest
   ): Promise<RagGuestChatResponse> {
-    if (GUEST_PRIVATE_QUERY_PATTERN.test(request.message)) {
+    const guardrail = ragGuardrailService.evaluate({
+      message: request.message,
+      isAuthenticated: false,
+      history: request.history,
+    });
+
+    if (guardrail.decision !== "ALLOW") {
       return {
-        answer:
-          "You are currently browsing as a guest, so I do not have access to personal tasks, workspace documents, goals, or database records. Please log in to your PulseFlow account to ask about your tasks and projects, or ask me any general question about how PulseFlow works.",
-        mode: "GUEST",
+        answer: guardrail.reply ?? PULSEFLOW_REDIRECT_MESSAGE,
+        mode:
+          guardrail.decision === "REJECT_GUEST_PRIVATE" ? "GUEST" : "GUARDRAIL",
+        citations: [],
         model: geminiService.getConfiguredModel(),
-        requiresLoginHint: true,
+        requiresLoginHint: guardrail.decision === "REJECT_GUEST_PRIVATE",
+        guardrailBlocked: guardrail.decision !== "GREETING",
       };
     }
 
+    let guestChunks: RagRetrievedChunk[] = [];
+    try {
+      const hasProductDocs =
+        (await ragVectorRepository.countDocuments(
+          SYSTEM_PRODUCT_DOC_WORKSPACE_ID
+        )) > 0;
+      if (hasProductDocs) {
+        const queryEmbedding = await embeddingService.embedText(request.message, {
+          taskType: "RETRIEVAL_QUERY",
+        });
+        const hits = await ragVectorRepository.vectorSearch({
+          workspaceId: SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+          queryEmbedding,
+          limit: 4,
+          numCandidates: 24,
+          allowedSourceTypes: ["PRODUCT_DOC"],
+        });
+        guestChunks = hits.filter(isApprovedPublicProductChunk).slice(0, 4);
+      }
+    } catch {
+      guestChunks = [];
+    }
+
+    const citations: RagCitation[] = guestChunks.map((chunk, idx) => ({
+      index: idx + 1,
+      sourceType: "PRODUCT_DOC",
+      sourceId: chunk.sourceId,
+      title: chunk.title,
+      snippet: toSnippet(chunk.content),
+      score: Math.round(chunk.score * 1000) / 1000,
+    }));
+
     const geminiResult = await geminiService.generateGroundedAnswer({
       systemPrompt: PULSEFLOW_GUEST_SYSTEM_PROMPT,
-      userPrompt: buildGuestUserPrompt(request.message),
-      history: request.history,
+      userPrompt: buildGuestUserPrompt(request.message, guestChunks),
+      history: (request.history ?? []).slice(-10),
       temperature: 0.3,
     });
 
     return {
       answer: geminiResult.text,
       mode: "GUEST",
+      citations,
       model: geminiResult.model,
       requiresLoginHint: false,
+      guardrailBlocked: false,
       usage: geminiResult.usage,
     };
   }

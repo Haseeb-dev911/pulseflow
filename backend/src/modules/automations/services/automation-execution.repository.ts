@@ -118,6 +118,7 @@ export class AutomationExecutionRepository {
           errorMessage: errorMessage.slice(0, 1000),
           nextRetryAt,
           lockedUntil: null,
+          ...(canRetry ? {} : { payloadSnapshot: {} }),
         },
       }
     ).exec();

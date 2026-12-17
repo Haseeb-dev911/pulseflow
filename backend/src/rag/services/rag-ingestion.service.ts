@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isTest } from "../../config/env.js";
 import { CommentModel } from "../../modules/comments/comment.model.js";
 import { DocumentCommentModel } from "../../modules/documents/document-comment.model.js";
 import { DocumentModel } from "../../modules/documents/document.model.js";
@@ -12,12 +13,16 @@ import { ragVectorRepository } from "../repositories/rag-vector.repository.js";
 import { embeddingService } from "./embedding.service.js";
 import {
   RAG_SOURCE_TYPES,
+  SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+  type DocClassification,
   type RagIngestionSummary,
   type RagSourceType,
   type RagVectorRecordInput,
   type RagVisibility,
 } from "../types/rag.types.js";
+import { discoverPulseFlowDocumentation } from "../ingestion/doc-manifest.js";
 import { splitTextIntoChunks } from "../utils/chunker.util.js";
+import { chunkMarkdownDocument } from "../utils/markdown-chunker.util.js";
 import {
   cleanTextForRag,
   computeContentHash,
@@ -30,6 +35,9 @@ interface ExtractedSourceItem {
   parentSourceId?: string | null;
   spaceId?: string | null;
   visibility: RagVisibility;
+  sourcePath?: string | null;
+  featureModule?: string | null;
+  docClassification?: DocClassification | null;
   title: string;
   contextHeader: string;
   plainText: string;
@@ -46,9 +54,25 @@ export interface RebuildProgressEvent {
 
 export interface RebuildOptions {
   workspaceIds?: readonly string[];
+  includeProductDocs?: boolean;
+  repoRootOverride?: string;
   onProgress?: (event: RebuildProgressEvent) => void;
   maxBodyChars?: number;
   overlapChars?: number;
+}
+
+export interface ProductDocSyncSummary {
+  collectionName: string;
+  docsDiscovered: number;
+  docsPublicApproved: number;
+  docsInternalExcluded: number;
+  docsUnchangedSkipped: number;
+  docsUpdated: number;
+  docsRemoved: number;
+  chunksUpserted: number;
+  embeddingsGenerated: number;
+  failedDocs: number;
+  durationMs: number;
 }
 
 function createEmptyStats(): RagIngestionSummary["bySourceType"] {
@@ -86,6 +110,10 @@ export class RagIngestionService {
     let failedRecords = 0;
     let totalChunksGenerated = 0;
     let totalEmbeddingsGenerated = 0;
+    let docsDiscovered = 0;
+    let docsPublicApproved = 0;
+    let docsInternalExcluded = 0;
+    let docsProcessed = 0;
 
     options.onProgress?.({
       stage: "init",
@@ -252,6 +280,175 @@ export class RagIngestionService {
         }
       }
 
+      if (options.includeProductDocs !== false) {
+        const discoveredDocs = await discoverPulseFlowDocumentation(
+          options.repoRootOverride
+        );
+        docsDiscovered = discoveredDocs.discoveredTotal;
+        docsPublicApproved = discoveredDocs.publicApprovedDocs.length;
+        docsInternalExcluded = discoveredDocs.internalExcludedPaths.length;
+
+        totalSourceRecords += docsDiscovered;
+        skippedRecords += docsInternalExcluded;
+        stats.PRODUCT_DOC.skipped += docsInternalExcluded;
+
+        options.onProgress?.({
+          stage: "product_docs",
+          message: `Discovered ${docsDiscovered} Markdown doc(s): ${docsPublicApproved} approved public product docs, ${docsInternalExcluded} internal engineering excluded.`,
+        });
+
+        const docFlatChunks: Array<{
+          docId: string;
+          sourcePath: string;
+          featureModule: string;
+          title: string;
+          updatedAt: Date;
+          chunkIndex: number;
+          content: string;
+          contentHash: string;
+        }> = [];
+
+        for (const doc of discoveredDocs.publicApprovedDocs) {
+          const chunks = chunkMarkdownDocument({
+            title: doc.title,
+            featureModule: doc.featureModule,
+            markdown: doc.markdownContent,
+            maxChars: options.maxBodyChars,
+            overlapChars: options.overlapChars,
+          });
+          if (chunks.length === 0) {
+            skippedRecords += 1;
+            stats.PRODUCT_DOC.skipped += 1;
+            continue;
+          }
+
+          eligibleRecords += 1;
+          docsProcessed += 1;
+          stats.PRODUCT_DOC.records += 1;
+
+          for (const chunk of chunks) {
+            docFlatChunks.push({
+              docId: doc.sourceId,
+              sourcePath: doc.sourcePath,
+              featureModule: doc.featureModule,
+              title: doc.title,
+              updatedAt: doc.updatedAt,
+              chunkIndex: chunk.index,
+              content: chunk.content,
+              contentHash: computeContentHash(doc.title, chunk.content),
+            });
+          }
+        }
+
+        const DOC_BATCH_SIZE = 25;
+        const modelName = embeddingService.getConfiguredModel();
+        const ingestedAtIso = new Date().toISOString();
+
+        for (let i = 0; i < docFlatChunks.length; i += DOC_BATCH_SIZE) {
+          if (i > 0 && !isTest) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+          const slice = docFlatChunks.slice(i, i + DOC_BATCH_SIZE);
+          try {
+            const vectors = await embeddingService.embedBatch(
+              slice.map((entry) => entry.content),
+              { taskType: "RETRIEVAL_DOCUMENT" }
+            );
+            totalEmbeddingsGenerated += vectors.length;
+
+            const records: RagVectorRecordInput[] = slice.map((entry, idx) => ({
+              workspaceId: SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+              sourceType: "PRODUCT_DOC",
+              sourceId: entry.docId,
+              parentSourceId: null,
+              spaceId: null,
+              visibility: "PUBLIC_PRODUCT",
+              sourcePath: entry.sourcePath,
+              featureModule: entry.featureModule,
+              docClassification: "PUBLIC_PRODUCT",
+              isArchived: false,
+              chunkIndex: entry.chunkIndex,
+              title: entry.title,
+              content: entry.content,
+              contentHash: entry.contentHash,
+              embedding: vectors[idx],
+              embeddingModel: modelName,
+              ingestionRunId: runId,
+              sourceCreatedAt: entry.updatedAt.toISOString(),
+              sourceUpdatedAt: entry.updatedAt.toISOString(),
+              ingestedAt: ingestedAtIso,
+            }));
+
+            await ragVectorRepository.insertMany(records, stagingCollection);
+            totalChunksGenerated += records.length;
+            stats.PRODUCT_DOC.chunks += records.length;
+          } catch (batchErr) {
+            const errMsg =
+              batchErr instanceof Error ? batchErr.message : String(batchErr);
+            options.onProgress?.({
+              stage: "warn",
+              message: `Product doc batch fallback triggered (${errMsg}).`,
+            });
+            for (const entry of slice) {
+              try {
+                const [vec] = await embeddingService.embedBatch(
+                  [entry.content],
+                  { taskType: "RETRIEVAL_DOCUMENT" }
+                );
+                totalEmbeddingsGenerated += 1;
+                await ragVectorRepository.insertMany(
+                  [
+                    {
+                      workspaceId: SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+                      sourceType: "PRODUCT_DOC",
+                      sourceId: entry.docId,
+                      parentSourceId: null,
+                      spaceId: null,
+                      visibility: "PUBLIC_PRODUCT",
+                      sourcePath: entry.sourcePath,
+                      featureModule: entry.featureModule,
+                      docClassification: "PUBLIC_PRODUCT",
+                      isArchived: false,
+                      chunkIndex: entry.chunkIndex,
+                      title: entry.title,
+                      content: entry.content,
+                      contentHash: entry.contentHash,
+                      embedding: vec,
+                      embeddingModel: modelName,
+                      ingestionRunId: runId,
+                      sourceCreatedAt: entry.updatedAt.toISOString(),
+                      sourceUpdatedAt: entry.updatedAt.toISOString(),
+                      ingestedAt: ingestedAtIso,
+                    },
+                  ],
+                  stagingCollection
+                );
+                totalChunksGenerated += 1;
+                stats.PRODUCT_DOC.chunks += 1;
+              } catch (itemErr) {
+                const itemMsg =
+                  itemErr instanceof Error ? itemErr.message : String(itemErr);
+                options.onProgress?.({
+                  stage: "warn",
+                  message: `Failed chunk ${entry.sourcePath}#${entry.chunkIndex}: ${itemMsg}`,
+                });
+                failedRecords += 1;
+                stats.PRODUCT_DOC.failed += 1;
+              }
+            }
+            if (batchErr instanceof AppError && batchErr.statusCode === 503) {
+              throw batchErr;
+            }
+          }
+
+          options.onProgress?.({
+            stage: "product_docs",
+            processedRecords: Math.min(i + DOC_BATCH_SIZE, docFlatChunks.length),
+            message: `Product documentation: embedded ${Math.min(i + DOC_BATCH_SIZE, docFlatChunks.length)}/${docFlatChunks.length} chunk(s).`,
+          });
+        }
+      }
+
       if (eligibleRecords > 0 && totalChunksGenerated === 0 && failedRecords > 0) {
         throw new AppError(
           "RAG full rebuild aborted: zero chunks succeeded while record embeddings failed. Existing live index preserved.",
@@ -279,6 +476,10 @@ export class RagIngestionService {
         failedRecords,
         totalChunksGenerated,
         totalEmbeddingsGenerated,
+        docsDiscovered,
+        docsPublicApproved,
+        docsInternalExcluded,
+        docsProcessed,
         durationMs: Date.now() - startedAt,
         bySourceType: stats,
       };
@@ -287,6 +488,152 @@ export class RagIngestionService {
         .dropStagingCollection(stagingCollection)
         .catch(() => undefined);
     }
+  }
+
+  /**
+   * Incremental documentation sync: hashes approved `PUBLIC_PRODUCT` Markdown
+   * docs against existing `ai_knowledge_chunks` rows, skips unchanged documents,
+   * re-embeds only created/modified documents, and removes deleted/excluded docs.
+   */
+  async syncProductDocsIncremental(
+    options: Pick<
+      RebuildOptions,
+      "repoRootOverride" | "maxBodyChars" | "overlapChars" | "onProgress"
+    > = {}
+  ): Promise<ProductDocSyncSummary> {
+    const startedAt = Date.now();
+    const discovered = await discoverPulseFlowDocumentation(
+      options.repoRootOverride
+    );
+
+    const existingRows =
+      await ragVectorRepository.findByWorkspaceAndSourceType(
+        SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+        "PRODUCT_DOC"
+      );
+
+    const existingHashesBySourceId = new Map<string, string[]>();
+    for (const row of existingRows) {
+      const arr = existingHashesBySourceId.get(row.sourceId) ?? [];
+      arr[row.chunkIndex] = row.contentHash;
+      existingHashesBySourceId.set(row.sourceId, arr);
+    }
+
+    const activeSourceIds = new Set(
+      discovered.publicApprovedDocs.map((d) => d.sourceId)
+    );
+    const obsoleteSourceIds = Array.from(existingHashesBySourceId.keys()).filter(
+      (id) => !activeSourceIds.has(id)
+    );
+
+    let docsRemoved = 0;
+    if (obsoleteSourceIds.length > 0) {
+      await ragVectorRepository.deleteByWorkspaceAndSourceIds(
+        SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+        "PRODUCT_DOC",
+        obsoleteSourceIds
+      );
+      docsRemoved = obsoleteSourceIds.length;
+    }
+
+    let docsUnchangedSkipped = 0;
+    let docsUpdated = 0;
+    let chunksUpserted = 0;
+    let embeddingsGenerated = 0;
+    let failedDocs = 0;
+
+    const modelName = embeddingService.getConfiguredModel();
+    const nowIso = new Date().toISOString();
+
+    for (const doc of discovered.publicApprovedDocs) {
+      const chunks = chunkMarkdownDocument({
+        title: doc.title,
+        featureModule: doc.featureModule,
+        markdown: doc.markdownContent,
+        maxChars: options.maxBodyChars,
+        overlapChars: options.overlapChars,
+      });
+
+      if (chunks.length === 0) {
+        if (existingHashesBySourceId.has(doc.sourceId)) {
+          await ragVectorRepository.deleteBySource(
+            SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+            "PRODUCT_DOC",
+            doc.sourceId
+          );
+          docsRemoved += 1;
+        }
+        continue;
+      }
+
+      const nextHashes = chunks.map((chunk) =>
+        computeContentHash(doc.title, chunk.content)
+      );
+      const prevHashes = existingHashesBySourceId.get(doc.sourceId) ?? [];
+      const isUnchanged =
+        prevHashes.length === nextHashes.length &&
+        prevHashes.every((hash, idx) => hash === nextHashes[idx]);
+
+      if (isUnchanged) {
+        docsUnchangedSkipped += 1;
+        continue;
+      }
+
+      try {
+        const vectors = await embeddingService.embedBatch(
+          chunks.map((chunk) => chunk.content),
+          { taskType: "RETRIEVAL_DOCUMENT" }
+        );
+        embeddingsGenerated += vectors.length;
+
+        const records: RagVectorRecordInput[] = chunks.map((chunk, idx) => ({
+          workspaceId: SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+          sourceType: "PRODUCT_DOC",
+          sourceId: doc.sourceId,
+          parentSourceId: null,
+          spaceId: null,
+          visibility: "PUBLIC_PRODUCT",
+          sourcePath: doc.sourcePath,
+          featureModule: doc.featureModule,
+          docClassification: "PUBLIC_PRODUCT",
+          isArchived: false,
+          chunkIndex: chunk.index,
+          title: doc.title,
+          content: chunk.content,
+          contentHash: nextHashes[idx],
+          embedding: vectors[idx],
+          embeddingModel: modelName,
+          sourceCreatedAt: doc.updatedAt.toISOString(),
+          sourceUpdatedAt: doc.updatedAt.toISOString(),
+          ingestedAt: nowIso,
+        }));
+
+        await ragVectorRepository.upsertSourceChunks(
+          SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+          "PRODUCT_DOC",
+          doc.sourceId,
+          records
+        );
+        docsUpdated += 1;
+        chunksUpserted += records.length;
+      } catch {
+        failedDocs += 1;
+      }
+    }
+
+    return {
+      collectionName: ragVectorRepository.getCollectionName(),
+      docsDiscovered: discovered.discoveredTotal,
+      docsPublicApproved: discovered.publicApprovedDocs.length,
+      docsInternalExcluded: discovered.internalExcludedPaths.length,
+      docsUnchangedSkipped,
+      docsUpdated,
+      docsRemoved,
+      chunksUpserted,
+      embeddingsGenerated,
+      failedDocs,
+      durationMs: Date.now() - startedAt,
+    };
   }
 
   /**

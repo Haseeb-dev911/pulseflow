@@ -67,7 +67,7 @@ const envSchema = z
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().positive().default(30),
 
     GEMINI_API_KEY: z.string().optional().default(""),
-    GEMINI_MODEL: z.string().optional().default("gemini-2.5-flash"),
+    GEMINI_MODEL: z.string().optional().default("gemini-3.5-flash-lite"),
     GEMINI_EMBEDDING_MODEL: z
       .string()
       .optional()
@@ -140,7 +140,7 @@ const envSchema = z
       CLOUDINARY_API_KEY: raw.CLOUDINARY_API_KEY.trim(),
       CLOUDINARY_API_SECRET: raw.CLOUDINARY_API_SECRET.trim(),
       GEMINI_API_KEY: raw.GEMINI_API_KEY.trim(),
-      GEMINI_MODEL: raw.GEMINI_MODEL.trim() || "gemini-2.5-flash",
+      GEMINI_MODEL: raw.GEMINI_MODEL.trim() || "gemini-3.5-flash-lite",
       GEMINI_EMBEDDING_MODEL:
         raw.GEMINI_EMBEDDING_MODEL.trim() || "gemini-embedding-001",
       ATLAS_VECTOR_INDEX_NAME:

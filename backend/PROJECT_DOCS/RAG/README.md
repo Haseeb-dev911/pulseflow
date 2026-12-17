@@ -10,11 +10,12 @@ This directory documents the architecture, security model, data lifecycle, API d
 The assistant answers general PulseFlow product questions for guests (from curated static knowledge only) and workspace-specific questions for authenticated members while strictly enforcing PulseFlow's **multi-tenancy**, **RBAC permissions**, and **private Space / Document / Goal visibility rules**.
 
 ### What Is Implemented
-- Complete ingestion pipeline & safe staging rebuild (`npm run rag:ingest`) into `ai_knowledge_chunks`.
-- Google Gemini `EmbeddingService` (`gemini-embedding-001` @ `768` dims) and `GeminiService` (`gemini-2.5-flash`).
-- Hybrid query router combining **authorized structured MongoDB queries** and **MongoDB Atlas Vector Search** (`rag_vector_index`) with two-stage ACL verification.
+- Controlled Markdown documentation ingestion (`doc-manifest.ts` classifying 9 `PUBLIC_PRODUCT` docs vs excluded `INTERNAL_ENGINEERING` docs) and safe staging rebuild (`npm run rag:ingest`, plus incremental hash sync `--docs-incremental`) into `ai_knowledge_chunks`.
+- Google Gemini `EmbeddingService` (`gemini-embedding-001` @ `768` dims) and `GeminiService` (`gemini-3.5-flash-lite`).
+- Strict PulseFlow-only `RagGuardrailService` blocking off-topic requests, prompt-injection attempts, and secret exfiltration before DB/vector/LLM calls.
+- Hybrid query router combining **timezone-aware authorized structured MongoDB queries** (including `TaskDependency` blockers and proactive `GET /api/v1/workspaces/:workspaceId/ai/summary` workload briefing) and **MongoDB Atlas Vector Search** (`rag_vector_index`) with two-stage ACL verification.
 - Separate Guest (`POST /api/v1/ai/guest/chat`) and Workspace (`POST /api/v1/workspaces/:workspaceId/ai/chat`) APIs using ephemeral session conversation context (no MongoDB persistence of chatbot prompts or responses).
-- Global draggable floating AI assistant (`GlobalAiChatbot`) across all frontend routes.
+- Global draggable floating AI assistant (`GlobalAiChatbot`) with safe React Markdown rendering and proactive workload summary across all frontend routes.
 
 ### Future Enhancements
 - Automatic incremental re-indexing via `domainEventBus` listeners on Task/Document/Comment updates.

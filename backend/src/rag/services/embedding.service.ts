@@ -93,16 +93,23 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
-function computeRetryDelayMs(attempt: number, retryAfterHeader: string | null): number {
+function computeRetryDelayMs(
+  attempt: number,
+  retryAfterHeader: string | null,
+  status?: number
+): number {
   if (isTest) {
     return 10;
   }
   const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : Number.NaN;
   if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
-    return Math.min(retryAfterSeconds * 1000, 15000);
+    return Math.min(retryAfterSeconds * 1000, 35_000);
   }
-  const jitter = Math.floor(Math.random() * 200);
-  return Math.min(600 * 2 ** (attempt - 1) + jitter, 8000);
+  const jitter = Math.floor(Math.random() * 400);
+  if (status === 429) {
+    return Math.min(10_000 * attempt + jitter, 32_000);
+  }
+  return Math.min(600 * 2 ** (attempt - 1) + jitter, 8_000);
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -193,7 +200,11 @@ export class EmbeddingService {
           !externalSignal?.aborted
         ) {
           await sleep(
-            computeRetryDelayMs(attempt, response.headers.get("retry-after"))
+            computeRetryDelayMs(
+              attempt,
+              response.headers.get("retry-after"),
+              response.status
+            )
           );
           continue;
         }

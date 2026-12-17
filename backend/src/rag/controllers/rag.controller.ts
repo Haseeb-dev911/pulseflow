@@ -6,6 +6,7 @@ import type {
   ValidatedRagGuestChatBody,
 } from "../schemas/rag-chunk.schema.js";
 import { ragRetrievalService } from "../services/rag-retrieval.service.js";
+import { ragStructuredQueryService } from "../services/rag-structured-query.service.js";
 import type { RagAclContext } from "../types/rag.types.js";
 
 interface WorkspaceParams {
@@ -21,6 +22,27 @@ export async function ragGuestChatController(
     const body = getValidatedBody<ValidatedRagGuestChatBody>(req);
     const result = await ragRetrievalService.answerGuestQuestion(body);
     sendSuccess(res, result, "Guest AI response generated successfully.");
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function ragWorkspaceSummaryController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { workspaceId } = getValidatedParams<WorkspaceParams>(req);
+    const acl: RagAclContext = {
+      workspaceId,
+      userId: req.user!.id,
+      role: req.membership!.role,
+      customPermissions: req.membership!.customPermissions,
+    };
+
+    const summary = await ragStructuredQueryService.getUserWorkloadSummary(acl);
+    sendSuccess(res, summary, "Workspace AI workload summary fetched.");
   } catch (error) {
     next(error);
   }

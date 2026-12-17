@@ -5,9 +5,10 @@ export type AiSourceType =
   | "DOC_COMMENT"
   | "GOAL"
   | "SPACE"
-  | "WHITEBOARD";
+  | "WHITEBOARD"
+  | "PRODUCT_DOC";
 
-export type AiQueryMode = "RAG" | "STRUCTURED" | "HYBRID" | "GUEST";
+export type AiQueryMode = "RAG" | "STRUCTURED" | "HYBRID" | "GUEST" | "GUARDRAIL";
 
 export interface AiCitation {
   index: number;
@@ -27,14 +28,17 @@ export interface AiChatMessage {
   mode?: AiQueryMode;
   citations?: AiCitation[];
   requiresLoginHint?: boolean;
+  guardrailBlocked?: boolean;
   createdAt: string;
 }
 
 export interface GuestChatResponse {
   answer: string;
-  mode: "GUEST";
+  mode: "GUEST" | "GUARDRAIL";
+  citations?: AiCitation[];
   model: string;
   requiresLoginHint?: boolean;
+  guardrailBlocked?: boolean;
 }
 
 export interface WorkspaceChatResponse {
@@ -42,4 +46,17 @@ export interface WorkspaceChatResponse {
   mode: Exclude<AiQueryMode, "GUEST">;
   citations: AiCitation[];
   model: string;
+  guardrailBlocked?: boolean;
+}
+
+export interface WorkspaceWorkloadSummary {
+  workspaceId: string;
+  timezone: string;
+  dueTodayCount: number;
+  overdueCount: number;
+  pendingCount: number;
+  inProgressCount: number;
+  urgentCount: number;
+  blockedCount: number;
+  canViewTasks: boolean;
 }

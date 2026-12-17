@@ -8,6 +8,7 @@ import { workspaceContext } from "../../middleware/workspace-context.js";
 import {
   ragChatController,
   ragGuestChatController,
+  ragWorkspaceSummaryController,
 } from "../controllers/rag.controller.js";
 import {
   ragChatRequestSchema,
@@ -39,6 +40,18 @@ guestRagRouter.post(
  * rate limiting, and per-user resource ACL verification. Chat history is ephemeral.
  */
 export const ragRouter = Router({ mergeParams: true });
+
+ragRouter.get(
+  "/summary",
+  authenticate,
+  workspaceContext,
+  requirePermission("workspace:view"),
+  aiRateLimiter,
+  validate({
+    params: ragWorkspaceParamsSchema,
+  }),
+  ragWorkspaceSummaryController
+);
 
 ragRouter.post(
   "/chat",

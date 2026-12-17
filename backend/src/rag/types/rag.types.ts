@@ -1,11 +1,18 @@
 import type { CustomPermissionOverrides, Role } from "../../shared/constants/rbac.js";
 
 /**
+ * Reserved tenant-agnostic ObjectId for approved PulseFlow Public Product documentation chunks
+ * inside `ai_knowledge_chunks`. Never collides with real workspace ObjectIds.
+ */
+export const SYSTEM_PRODUCT_DOC_WORKSPACE_ID = "000000000000000000000001";
+
+/**
  * Supported PulseFlow source entity types ingested for RAG indexing.
  * Private 1:1 chats, document version history, and public form submissions
  * are intentionally excluded.
  */
 export const RAG_SOURCE_TYPES = [
+  "PRODUCT_DOC",
   "DOCUMENT",
   "TASK",
   "TASK_COMMENT",
@@ -17,10 +24,26 @@ export const RAG_SOURCE_TYPES = [
 
 export type RagSourceType = (typeof RAG_SOURCE_TYPES)[number];
 
-export const RAG_VISIBILITIES = ["WORKSPACE", "PRIVATE", "TEAM"] as const;
+export const RAG_VISIBILITIES = [
+  "PUBLIC_PRODUCT",
+  "WORKSPACE",
+  "PRIVATE",
+  "TEAM",
+] as const;
 export type RagVisibility = (typeof RAG_VISIBILITIES)[number];
 
-export type RagQueryMode = "RAG" | "STRUCTURED" | "HYBRID" | "GUEST";
+export const DOC_CLASSIFICATIONS = [
+  "PUBLIC_PRODUCT",
+  "INTERNAL_ENGINEERING",
+] as const;
+export type DocClassification = (typeof DOC_CLASSIFICATIONS)[number];
+
+export type RagQueryMode =
+  | "RAG"
+  | "STRUCTURED"
+  | "HYBRID"
+  | "GUEST"
+  | "GUARDRAIL";
 
 /**
  * Authoritative caller identity & permissions derived solely from middleware
@@ -43,6 +66,9 @@ export interface RagChunkMetadata {
   isArchived: boolean;
   chunkIndex: number;
   title: string;
+  sourcePath?: string | null;
+  featureModule?: string | null;
+  docClassification?: DocClassification | null;
   sourceCreatedAt?: string;
   sourceUpdatedAt: string;
   ingestedAt?: string;
@@ -70,6 +96,7 @@ export interface RagCitation {
   snippet: string;
   score: number;
   spaceId?: string;
+  sourcePath?: string;
   href?: string;
 }
 
@@ -106,14 +133,29 @@ export interface RagChatResponse {
   citations: RagCitation[];
   model: string;
   usage?: RagTokenUsage;
+  guardrailBlocked?: boolean;
 }
 
 export interface RagGuestChatResponse {
   answer: string;
-  mode: "GUEST";
+  mode: "GUEST" | "GUARDRAIL";
   model: string;
+  citations?: RagCitation[];
   requiresLoginHint?: boolean;
+  guardrailBlocked?: boolean;
   usage?: RagTokenUsage;
+}
+
+export interface WorkspaceWorkloadSummary {
+  workspaceId: string;
+  dueTodayCount: number;
+  overdueCount: number;
+  pendingCount: number;
+  inProgressCount: number;
+  urgentCount: number;
+  blockedCount: number;
+  timezone: string;
+  canViewTasks: boolean;
 }
 
 export interface RagIngestionSummary {
@@ -125,6 +167,10 @@ export interface RagIngestionSummary {
   failedRecords: number;
   totalChunksGenerated: number;
   totalEmbeddingsGenerated: number;
+  docsDiscovered: number;
+  docsPublicApproved: number;
+  docsInternalExcluded: number;
+  docsProcessed: number;
   durationMs: number;
   bySourceType: Record<
     RagSourceType,

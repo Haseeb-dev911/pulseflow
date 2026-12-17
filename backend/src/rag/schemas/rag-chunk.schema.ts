@@ -3,8 +3,10 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { objectIdSchema } from "../../middleware/validate.js";
 import {
+  DOC_CLASSIFICATIONS,
   RAG_SOURCE_TYPES,
   RAG_VISIBILITIES,
+  type DocClassification,
   type RagSourceType,
   type RagVisibility,
 } from "../types/rag.types.js";
@@ -21,6 +23,9 @@ export interface IRagChunkDocument {
   isArchived: boolean;
   chunkIndex: number;
   title: string;
+  sourcePath?: string | null;
+  featureModule?: string | null;
+  docClassification?: DocClassification | null;
   content: string;
   contentHash: string;
   embedding: number[];
@@ -84,6 +89,23 @@ const ragChunkSchema = new Schema<RagChunkRecord>(
       trim: true,
       maxlength: 300,
     },
+    sourcePath: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 400,
+    },
+    featureModule: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 140,
+    },
+    docClassification: {
+      type: String,
+      enum: [...DOC_CLASSIFICATIONS, null],
+      default: null,
+    },
     content: {
       type: String,
       required: true,
@@ -143,6 +165,7 @@ ragChunkSchema.index(
 ragChunkSchema.index({ workspaceId: 1, sourceType: 1, sourceId: 1 });
 ragChunkSchema.index({ workspaceId: 1, parentSourceId: 1 });
 ragChunkSchema.index({ workspaceId: 1, spaceId: 1, visibility: 1, isArchived: 1 });
+ragChunkSchema.index({ workspaceId: 1, sourceType: 1, sourcePath: 1 });
 ragChunkSchema.index({ ingestionRunId: 1 });
 
 const collectionModelCache = new Map<string, Model<RagChunkRecord>>();
@@ -252,7 +275,7 @@ export const ragVisibilitySchema = z.enum(RAG_VISIBILITIES);
 export const ragScopeSchema = z
   .object({
     spaceId: objectIdSchema.optional(),
-    sourceTypes: z.array(z.enum(RAG_SOURCE_TYPES)).min(1).max(7).optional(),
+    sourceTypes: z.array(z.enum(RAG_SOURCE_TYPES)).min(1).max(8).optional(),
   })
   .strict();
 

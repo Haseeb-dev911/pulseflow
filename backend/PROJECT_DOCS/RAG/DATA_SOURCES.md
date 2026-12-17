@@ -2,7 +2,10 @@
 
 ## 1. Candidate Knowledge Sources
 
-### Tier 1 — High-Value Narrative Sources (Initial RAG Scope)
+### Tier 1 — High-Value Narrative Sources & Approved Product Documentation
+0. **Approved Public PulseFlow Documentation (`PRODUCT_DOC` via `doc-manifest.ts`):**
+   - **Controlled Classification:** Explicit allowlist of 9 user-facing feature & product guides (`PUBLIC_PRODUCT`) under `backend/PROJECT_DOCS/` and `frontend/PROJECT_DOCS/`. Internal engineering/security/schema/RAG/deployment docs and secrets (`.env`, source code, `INTERNAL_ENGINEERING`) are strictly excluded and sanitized.
+   - **Chunking & Sync:** Heading-aware Markdown chunking preserving fenced code blocks and lists; stored under `workspaceId = 000000000000000000000001` with `visibility = "PUBLIC_PRODUCT"`; supports full staging rebuild and hash-based incremental sync (`--docs-incremental`).
 1. **Documents (`DocumentModel` / `documents`)**
    - **Fields extracted:** `title`, `excerpt`, stripped plain text of `content` (Tiptap HTML/JSON/Markdown), `tags`, `spaceId`.
    - **Why:** Longest-form knowledge (specs, meeting notes, SOPs, RFCs).

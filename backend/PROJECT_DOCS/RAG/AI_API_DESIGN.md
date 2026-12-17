@@ -21,10 +21,13 @@ All endpoints will mount under the workspace-scoped API prefix in `backend/src/m
 ## 2. Implemented Endpoints
 
 ### A. `POST /api/v1/ai/guest/chat` *(Public / Guest Mode)*
-Answers general PulseFlow product questions for unauthenticated visitors strictly from curated public product knowledge (`guest-knowledge.ts`). Never executes MongoDB or vector queries.
+Answers general PulseFlow product questions for unauthenticated visitors using approved `PUBLIC_PRODUCT` Markdown documentation chunks (`workspaceId = 000000000000000000000001`, `visibility = "PUBLIC_PRODUCT"`) plus curated public product reference (`guest-knowledge.ts`). Evaluated first by `RagGuardrailService` so off-topic, private-workspace, or prompt-injection queries are rejected before hitting DB/vectors/Gemini. Never accesses tenant workspaces or user collections.
 
-### B. `POST /api/v1/workspaces/:workspaceId/ai/chat` *(Authenticated Workspace Mode)*
-Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`, `HYBRID`) with two-stage RBAC verification.
+### B. `GET /api/v1/workspaces/:workspaceId/ai/summary` *(Proactive Workload Briefing)*
+Returns a fast deterministic workload summary for the authenticated workspace caller (`dueTodayCount`, `overdueCount`, `pendingCount`, `inProgressCount`, `urgentCount`, `blockedCount`, `timezone`, `canViewTasks`) derived via `RagStructuredQueryService.getUserWorkloadSummary` using the caller's timezone (`User.timezone`) and active `TaskDependency` blockers. Requires `workspace:view`.
+
+### C. `POST /api/v1/workspaces/:workspaceId/ai/chat` *(Authenticated Workspace Mode)*
+Evaluates `RagGuardrailService` first (returning `mode: "GUARDRAIL"` for greetings, off-topic questions, or security/injection attempts), then classifies domain queries (`STRUCTURED`, `RAG`, `HYBRID`) with two-stage RBAC verification across permitted workspace entities and approved `PUBLIC_PRODUCT` docs.
 
 - **Required Permission:** `"workspace:view"` (plus granular `task:view`, `doc:view`, `goal:view`, `space:view` checks inside retrieval & structured queries).
 - **Rate Limit:** `aiRateLimiter` in `backend/src/middleware/rate-limit.ts`.
@@ -38,7 +41,7 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
   }>;
   scope?: {
     spaceId?: string;        // optional narrowing to a visible Space
-    sourceTypes?: Array<"DOCUMENT" | "TASK" | "TASK_COMMENT" | "DOC_COMMENT" | "GOAL" | "SPACE" | "WHITEBOARD">;
+    sourceTypes?: Array<"PRODUCT_DOC" | "DOCUMENT" | "TASK" | "TASK_COMMENT" | "DOC_COMMENT" | "GOAL" | "SPACE" | "WHITEBOARD">;
   };
 }
 ```
@@ -49,7 +52,8 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
   message: "AI response generated successfully.",
   data: {
     answer: string,
-    mode: "RAG" | "STRUCTURED" | "HYBRID",
+    mode: "RAG" | "STRUCTURED" | "HYBRID" | "GUARDRAIL",
+    guardrailBlocked?: boolean,
     citations: Array<{
       index: number;
       sourceType: string;
@@ -70,8 +74,8 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
 }
 ```
 
-### C. Full Index Rebuild CLI (`npm run rag:ingest`)
-Full workspace reindexing is run from `backend/` via `npm run rag:ingest` (`src/rag/cli/ingest.ts`) rather than an unthrottled HTTP endpoint.
+### D. Full Index Rebuild & Incremental Doc Sync CLI (`npm run rag:ingest`)
+Full workspace + approved public doc reindexing is run from `backend/` via `npm run rag:ingest` (`src/rag/cli/ingest.ts`, with `--ensure-index`, `--check-only`, `--strict-index`, or `--docs-incremental` for content-hash incremental `PUBLIC_PRODUCT` doc sync) rather than an unthrottled HTTP endpoint.
 
 ---
 

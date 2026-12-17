@@ -1,10 +1,16 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import mongoose from "mongoose";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CustomStatusModel } from "../../src/modules/custom-statuses/custom-status.model.js";
 import { DocumentModel } from "../../src/modules/documents/document.model.js";
+import { TaskDependencyModel } from "../../src/modules/tasks/task-dependency.model.js";
 import { TaskModel } from "../../src/modules/tasks/task.model.js";
 import { ragVectorRepository } from "../../src/rag/repositories/rag-vector.repository.js";
 import { RagChunkModel } from "../../src/rag/schemas/rag-chunk.schema.js";
 import { ragIngestionService } from "../../src/rag/services/rag-ingestion.service.js";
+import { SYSTEM_PRODUCT_DOC_WORKSPACE_ID } from "../../src/rag/types/rag.types.js";
 import {
   createTaskViaApi,
   createWorkspaceWithOwner,
@@ -251,5 +257,168 @@ describe("RAG Ingestion Pipeline, Staging Rebuild & Structured Queries Integrati
     expect(semanticRes.body.data.mode).toBe("RAG");
     expect(semanticRes.body.data.answer).toContain("Atlas Vector Guide");
     expect(semanticRes.body.data.citations.length).toBeGreaterThan(0);
+  });
+
+  it("supports content-hash incremental PUBLIC_PRODUCT doc sync (skip unchanged, update modified, purge removed)", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "pf-docs-sync-"));
+    try {
+      const docsDir = path.join(tmpRoot, "backend", "PROJECT_DOCS");
+      await fs.mkdir(docsDir, { recursive: true });
+      await fs.writeFile(
+        path.join(docsDir, "FEATURES.md"),
+        "# PulseFlow Features\n\nKanban and Calendar views are available.",
+        "utf8"
+      );
+      await fs.writeFile(
+        path.join(docsDir, "PROJECT_OVERVIEW.md"),
+        "# Overview\n\nPulseFlow organizes work into Spaces and Lists.",
+        "utf8"
+      );
+      await fs.writeFile(
+        path.join(docsDir, "DATABASE_DESIGN.md"),
+        "# Secret Schema\n\nShould remain INTERNAL_ENGINEERING excluded.",
+        "utf8"
+      );
+
+      const spy = mockGeminiApi();
+
+      // 1. Initial incremental sync embeds 2 approved docs and excludes DATABASE_DESIGN.md
+      const first = await ragIngestionService.syncProductDocsIncremental({
+        repoRootOverride: tmpRoot,
+      });
+      expect(first.docsPublicApproved).toBe(2);
+      expect(first.docsUpdated).toBe(2);
+      expect(first.docsUnchangedSkipped).toBe(0);
+      expect(first.embeddingsGenerated).toBeGreaterThanOrEqual(2);
+      const callsAfterFirst = spy.batchEmbedCalls;
+
+      // Verify DATABASE_DESIGN chunks were never stored
+      const allProductDocs = await ragVectorRepository.findByWorkspaceAndSourceType(
+        SYSTEM_PRODUCT_DOC_WORKSPACE_ID,
+        "PRODUCT_DOC"
+      );
+      expect(
+        allProductDocs.some((r) => (r.sourcePath ?? "").includes("DATABASE_DESIGN"))
+      ).toBe(false);
+
+      // 2. Re-run with unchanged files -> 0 Gemini embedding calls
+      const second = await ragIngestionService.syncProductDocsIncremental({
+        repoRootOverride: tmpRoot,
+      });
+      expect(second.docsUnchangedSkipped).toBe(2);
+      expect(second.docsUpdated).toBe(0);
+      expect(spy.batchEmbedCalls).toBe(callsAfterFirst);
+
+      // 3. Modify FEATURES.md only -> 1 updated, 1 skipped
+      await fs.writeFile(
+        path.join(docsDir, "FEATURES.md"),
+        "# PulseFlow Features\n\nKanban, Calendar, Timeline, and Recurring Tasks are available.",
+        "utf8"
+      );
+      const third = await ragIngestionService.syncProductDocsIncremental({
+        repoRootOverride: tmpRoot,
+      });
+      expect(third.docsUpdated).toBe(1);
+      expect(third.docsUnchangedSkipped).toBe(1);
+
+      // 4. Delete PROJECT_OVERVIEW.md -> removed cleanly
+      await fs.rm(path.join(docsDir, "PROJECT_OVERVIEW.md"));
+      const fourth = await ragIngestionService.syncProductDocsIncremental({
+        repoRootOverride: tmpRoot,
+      });
+      expect(fourth.docsRemoved).toBe(1);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("computes timezone-aware workload summary, blocked dependencies, and excludes completed tasks from overdue counts", async () => {
+    const ctx = await createWorkspaceWithOwner({
+      workspaceName: "Workload Summary Workspace",
+    });
+
+    const statuses = await CustomStatusModel.find({
+      workspaceId: ctx.workspace.id,
+    })
+      .lean()
+      .exec();
+    const doneStatus = statuses.find((s) => s.category === "DONE");
+    const activeStatus = statuses.find((s) => s.category === "ACTIVE");
+
+    const now = new Date();
+    const todayIso = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+    const pastIso = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+
+    // 1. Overdue open task
+    const blockerTask = await createTaskViaApi({
+      agent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Fix Schema Migration",
+      priority: "URGENT",
+      assigneeIds: [ctx.owner.user.id],
+      dueDate: pastIso,
+    });
+
+    // 2. Due today task blocked by blockerTask
+    const dueTodayBlocked = await createTaskViaApi({
+      agent: ctx.owner.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Release API Endpoint",
+      priority: "HIGH",
+      assigneeIds: [ctx.owner.user.id],
+      dueDate: todayIso,
+      statusId: activeStatus?._id.toString(),
+    });
+
+    await TaskDependencyModel.create({
+      workspaceId: ctx.workspace.id,
+      taskId: dueTodayBlocked.id,
+      dependsOnTaskId: blockerTask.id,
+      type: "BLOCKS",
+      createdById: ctx.owner.user.id,
+    });
+
+    // 3. Past due but DONE (must NOT count toward pending or overdue)
+    if (doneStatus) {
+      await createTaskViaApi({
+        agent: ctx.owner.agent,
+        workspaceId: ctx.workspace.id,
+        listId: ctx.defaultListId,
+        title: "Already Completed Legacy Task",
+        priority: "LOW",
+        assigneeIds: [ctx.owner.user.id],
+        dueDate: pastIso,
+        statusId: doneStatus._id.toString(),
+      });
+    }
+
+    const summaryRes = await ctx.owner.agent
+      .get(`/api/v1/workspaces/${ctx.workspace.id}/ai/summary`)
+      .expect(200);
+
+    expect(summaryRes.body.data.canViewTasks).toBe(true);
+    expect(summaryRes.body.data.dueTodayCount).toBe(1);
+    expect(summaryRes.body.data.overdueCount).toBe(1);
+    expect(summaryRes.body.data.pendingCount).toBe(2);
+    expect(summaryRes.body.data.blockedCount).toBe(1);
+    expect(summaryRes.body.data.urgentCount).toBe(2);
+
+    mockGeminiApi({
+      generateAnswerText: (prompt) => prompt,
+    });
+
+    const blockedQueryRes = await ctx.owner.agent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/ai/chat`)
+      .send({ message: "Which of my tasks are blocked right now?" })
+      .expect(200);
+
+    expect(blockedQueryRes.body.data.mode).toBe("STRUCTURED");
+    expect(blockedQueryRes.body.data.answer).toContain("Blocked by:");
+    expect(blockedQueryRes.body.data.answer).toContain("Fix Schema Migration");
+    expect(blockedQueryRes.body.data.answer).not.toContain(
+      "Already Completed Legacy Task"
+    );
   });
 });

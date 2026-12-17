@@ -39,7 +39,7 @@ interface GeminiGenerateContentResponse {
 
 function normalizeGenerationModel(rawModel: string): string {
   const cleaned = rawModel.trim().replace(/^models\//i, "");
-  return cleaned || "gemini-2.5-flash";
+  return cleaned || "gemini-3.5-flash-lite";
 }
 
 function isRetryableStatus(status: number): boolean {

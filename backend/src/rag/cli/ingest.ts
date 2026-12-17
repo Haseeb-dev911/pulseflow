@@ -33,6 +33,9 @@ async function runCli(): Promise<void> {
 
   const strictIndex = process.argv.includes("--strict-index");
   const checkOnly = process.argv.includes("--check-only");
+  const ensureIndex =
+    process.argv.includes("--ensure-index") || (!checkOnly && !strictIndex);
+  const docsIncremental = process.argv.includes("--docs-incremental");
 
   const conn = await connectDatabase();
   if (!conn) {
@@ -45,7 +48,24 @@ async function runCli(): Promise<void> {
 
   try {
     await ragVectorRepository.ensureIndexes();
-    const indexStatus = await ragVectorRepository.checkVectorIndexStatus();
+    let indexStatus = await ragVectorRepository.checkVectorIndexStatus();
+
+    if (!indexStatus.exists && ensureIndex && indexStatus.supportsSearchIndexCheck) {
+      console.log(
+        `[Index Ensure] Vector index '${indexStatus.indexName}' missing; attempting Atlas search index creation...`
+      );
+      const ensured = await ragVectorRepository.ensureAtlasVectorIndex(20_000);
+      indexStatus = ensured;
+      if (ensured.createError) {
+        console.warn(
+          `[Index Ensure] Could not auto-create search index: ${ensured.createError}`
+        );
+      } else if (ensured.createdNow) {
+        console.log(
+          `[Index Ensure] Created Atlas Vector Search index '${ensured.indexName}' (status=${ensured.status}, ready=${ensured.ready}).`
+        );
+      }
+    }
 
     console.log(
       `[Index Check] target='${indexStatus.databaseName}.${indexStatus.collectionName}' index='${indexStatus.indexName}' status=${indexStatus.status} ready=${indexStatus.ready}`
@@ -64,9 +84,37 @@ async function runCli(): Promise<void> {
     }
 
     if (checkOnly) {
+      const currentCount = await ragVectorRepository.countDocuments();
       console.log(
-        `\n[Check Only] Verified connection to '${actualDbName}.${indexStatus.collectionName}' without modifying data.\n`
+        `\n[Check Only] Verified connection to '${actualDbName}.${indexStatus.collectionName}' (current chunks: ${currentCount}) without modifying data.\n`
       );
+      return;
+    }
+
+    if (docsIncremental) {
+      const syncSummary = await ragIngestionService.syncProductDocsIncremental({
+        onProgress: (event) => {
+          console.log(`[RAG Doc Sync:${event.stage}] ${event.message}`);
+        },
+      });
+      const finalCount = await ragVectorRepository.countDocuments();
+      console.log("\n=== RAG Incremental Product Docs Sync ===");
+      console.log(`Target Collection       : ${syncSummary.collectionName}`);
+      console.log(`Docs Discovered         : ${syncSummary.docsDiscovered}`);
+      console.log(`Docs Public Approved    : ${syncSummary.docsPublicApproved}`);
+      console.log(`Docs Internal Excluded  : ${syncSummary.docsInternalExcluded}`);
+      console.log(`Docs Unchanged Skipped  : ${syncSummary.docsUnchangedSkipped}`);
+      console.log(`Docs Updated            : ${syncSummary.docsUpdated}`);
+      console.log(`Docs Removed            : ${syncSummary.docsRemoved}`);
+      console.log(`Chunks Upserted         : ${syncSummary.chunksUpserted}`);
+      console.log(`Embeddings Generated    : ${syncSummary.embeddingsGenerated}`);
+      console.log(`Failed Docs             : ${syncSummary.failedDocs}`);
+      console.log(`Total Collection Chunks : ${finalCount}`);
+      console.log(`Duration (ms)           : ${syncSummary.durationMs}`);
+      console.log("=========================================\n");
+      if (syncSummary.failedDocs > 0) {
+        process.exitCode = 1;
+      }
       return;
     }
 
@@ -76,16 +124,25 @@ async function runCli(): Promise<void> {
       },
     });
 
+    const finalCount = await ragVectorRepository.countDocuments();
+    const leftoverStaging = await ragVectorRepository.listStagingCollections();
+
     console.log("\n=== RAG Full Rebuild Summary ===");
     console.log(`Run ID                  : ${summary.runId}`);
     console.log(`Connected Database      : ${actualDbName}`);
     console.log(`Target Collection       : ${summary.collectionName}`);
+    console.log(`Docs Discovered         : ${summary.docsDiscovered ?? 0}`);
+    console.log(`Docs Public Approved    : ${summary.docsPublicApproved ?? 0}`);
+    console.log(`Docs Internal Excluded  : ${summary.docsInternalExcluded ?? 0}`);
+    console.log(`Docs Processed          : ${summary.docsProcessed ?? 0}`);
     console.log(`Total Source Records    : ${summary.totalSourceRecords}`);
     console.log(`Eligible Records        : ${summary.eligibleRecords}`);
     console.log(`Skipped Records         : ${summary.skippedRecords}`);
     console.log(`Failed Records          : ${summary.failedRecords}`);
     console.log(`Chunks Generated        : ${summary.totalChunksGenerated}`);
     console.log(`Embeddings Generated    : ${summary.totalEmbeddingsGenerated}`);
+    console.log(`Live Collection Count   : ${finalCount}`);
+    console.log(`Leftover Staging Cols   : ${leftoverStaging.length}`);
     console.log(`Duration (ms)           : ${summary.durationMs}`);
     console.log("By Source Type          :");
     for (const [sourceType, bucket] of Object.entries(summary.bySourceType)) {

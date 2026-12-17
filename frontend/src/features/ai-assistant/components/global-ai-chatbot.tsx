@@ -20,7 +20,11 @@ import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import * as aiService from "../services/ai-assistant-service";
-import type { AiChatMessage } from "../types/ai-assistant.types";
+import type {
+  AiChatMessage,
+  WorkspaceWorkloadSummary,
+} from "../types/ai-assistant.types";
+import { SafeMarkdown } from "./safe-markdown";
 import {
   FLOATING_BUTTON_SIZE,
   clampButtonPosition,
@@ -125,6 +129,8 @@ function getModeLabel(mode?: AiChatMessage["mode"]): string | null {
       return "Hybrid Context";
     case "GUEST":
       return "Public Product Guide";
+    case "GUARDRAIL":
+      return "PulseFlow Assistant";
     default:
       return null;
   }
@@ -152,9 +158,13 @@ function ChatbotPanelSession({
   const [lastFailedText, setLastFailedText] = React.useState<string | null>(
     null
   );
+  const [summary, setSummary] = React.useState<WorkspaceWorkloadSummary | null>(
+    null
+  );
 
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const workspaceId = activeWorkspace?.id;
 
   React.useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -166,6 +176,33 @@ function ChatbotPanelSession({
     }, 60);
     return () => window.clearTimeout(timer);
   }, []);
+
+  React.useEffect(() => {
+    if (!isWorkspaceMode || !workspaceId) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    void aiService
+      .fetchWorkspaceAiSummary(workspaceId)
+      .then((data) => {
+        if (!cancelled) {
+          setSummary(data);
+        }
+      })
+      .catch(() => {
+        // Optional workload briefing; avoid noisy errors if unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWorkspaceMode, workspaceId]);
+
+  const activeSummary =
+    isWorkspaceMode && summary && summary.workspaceId === workspaceId
+      ? summary
+      : null;
 
   const handleClearConversation = () => {
     setMessages([]);
@@ -183,7 +220,7 @@ function ChatbotPanelSession({
       content: text,
     });
 
-    const previousHistory = messages.slice(-8).map((m) => ({
+    const previousHistory = messages.slice(-10).map((m) => ({
       role: m.role,
       content: m.content,
     }));
@@ -223,7 +260,9 @@ function ChatbotPanelSession({
             role: "assistant",
             content: res.answer,
             mode: res.mode,
+            citations: res.citations,
             requiresLoginHint: res.requiresLoginHint,
+            guardrailBlocked: res.guardrailBlocked,
           }),
         ]);
       }
@@ -349,6 +388,50 @@ function ChatbotPanelSession({
         </div>
       ) : null}
 
+      {/* Authenticated Proactive Workload Summary Bar */}
+      {isWorkspaceMode && activeSummary?.canViewTasks ? (
+        <div
+          data-testid="ai-workload-summary"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/40 px-3.5 py-2 text-[11px]"
+        >
+          <button
+            type="button"
+            onClick={() => void sendMessage("What tasks are due today?")}
+            className="rounded-md bg-background px-2 py-0.5 font-medium text-foreground ring-1 ring-border transition-colors hover:border-primary/40 hover:text-primary"
+          >
+            {activeSummary.dueTodayCount} due today
+          </button>
+          <button
+            type="button"
+            onClick={() => void sendMessage("What tasks are overdue?")}
+            className={cn(
+              "rounded-md bg-background px-2 py-0.5 font-medium ring-1 ring-border transition-colors hover:border-primary/40",
+              activeSummary.overdueCount > 0
+                ? "text-destructive"
+                : "text-muted-foreground"
+            )}
+          >
+            {activeSummary.overdueCount} overdue
+          </button>
+          <button
+            type="button"
+            onClick={() => void sendMessage("Show my pending tasks")}
+            className="rounded-md bg-background px-2 py-0.5 font-medium text-muted-foreground ring-1 ring-border transition-colors hover:text-primary"
+          >
+            {activeSummary.pendingCount} pending
+          </button>
+          {activeSummary.blockedCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void sendMessage("Which of my tasks are blocked?")}
+              className="rounded-md bg-background px-2 py-0.5 font-medium text-amber-600 ring-1 ring-border transition-colors hover:text-amber-500 dark:text-amber-400"
+            >
+              {activeSummary.blockedCount} blocked
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Ephemeral Messages Viewport */}
       <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
         {messages.length === 0 ? (
@@ -407,13 +490,17 @@ function ChatbotPanelSession({
 
                 <div
                   className={cn(
-                    "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap",
+                    "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
                     isUser
-                      ? "rounded-br-sm bg-primary text-primary-foreground"
+                      ? "whitespace-pre-wrap rounded-br-sm bg-primary text-primary-foreground"
                       : "rounded-bl-sm border border-border bg-muted/50 text-foreground"
                   )}
                 >
-                  {msg.content}
+                  {isUser ? (
+                    msg.content
+                  ) : (
+                    <SafeMarkdown content={msg.content} onLinkClick={onClose} />
+                  )}
 
                   {msg.requiresLoginHint && !isAuthenticated ? (
                     <div className="mt-2.5 border-t border-border/70 pt-2">
