@@ -84,3 +84,9 @@ export const publicFormRateLimiter = createRateLimiter({
   max: () => Math.max(20, env.RATE_LIMIT_AUTH_MAX * 2),
   message: "Too many form requests from this IP. Please try again later.",
 });
+
+export const aiRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: () => Math.max(30, env.RATE_LIMIT_AUTH_MAX * 2),
+  message: "Too many AI assistant requests. Please try again in a moment.",
+});

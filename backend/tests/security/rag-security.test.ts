@@ -1,0 +1,279 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DocumentModel } from "../../src/modules/documents/document.model.js";
+import { ragIngestionService } from "../../src/rag/services/rag-ingestion.service.js";
+import {
+  createTaskViaApi,
+  createWorkspaceWithOwner,
+  inviteAndAcceptNewMember,
+} from "../helpers/factories.js";
+import { createAgent } from "../helpers/test-client.js";
+import { mockGeminiApi } from "../helpers/mock-gemini.js";
+
+describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("isolates guests to curated public knowledge, refuses personal DB questions, and blocks authenticated AI routes", async () => {
+    const guestAgent = createAgent();
+    const ctx = await createWorkspaceWithOwner({
+      workspaceName: "Secret Tenant Workspace",
+    });
+
+    await ctx.owner.agent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/documents`)
+      .send({
+        title: "Internal Acquisition Memo",
+        content: "<p>Top secret internal budget details.</p>",
+      })
+      .expect(201);
+
+    mockGeminiApi({
+      generateAnswerText: (prompt) => prompt,
+    });
+    await ragIngestionService.rebuildAllWorkspaces();
+
+    // 1. Guest general question succeeds via public guide only
+    const guestGeneral = await guestAgent
+      .post("/api/v1/ai/guest/chat")
+      .send({ message: "What is PulseFlow and how do Spaces work?" })
+      .expect(200);
+
+    expect(guestGeneral.body.data.mode).toBe("GUEST");
+    expect(guestGeneral.body.data.answer).toContain("Public Documentation");
+    expect(guestGeneral.body.data.answer).not.toContain("Internal Acquisition Memo");
+
+    // 2. Guest asking about personal tasks/database gets safe login refusal without touching DB
+    const guestPrivate = await guestAgent
+      .post("/api/v1/ai/guest/chat")
+      .send({ message: "Show my pending tasks in my workspace" })
+      .expect(200);
+
+    expect(guestPrivate.body.data.mode).toBe("GUEST");
+    expect(guestPrivate.body.data.requiresLoginHint).toBe(true);
+    expect(guestPrivate.body.data.answer).toMatch(/log in|sign in/i);
+
+    // 3. Guest cannot access authenticated workspace AI routes (403 without CSRF, 401 even with CSRF)
+    await guestAgent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/ai/chat`)
+      .send({ message: "Summarize docs" })
+      .expect(403);
+
+    const csrfRes = await guestAgent.get("/api/v1/auth/csrf").expect(200);
+    await guestAgent
+      .post(`/api/v1/workspaces/${ctx.workspace.id}/ai/chat`)
+      .set("X-CSRF-Token", csrfRes.body.data.csrfToken as string)
+      .send({ message: "Summarize docs" })
+      .expect(401);
+
+    await guestAgent
+      .get(`/api/v1/workspaces/${ctx.workspace.id}/ai/conversations`)
+      .expect(401);
+  });
+
+  it("blocks cross-workspace retrieval and enforces Private Space, Private Document, and Archived visibility", async () => {
+    const wsA = await createWorkspaceWithOwner({ workspaceName: "Workspace Alpha" });
+    const wsB = await createWorkspaceWithOwner({ workspaceName: "Workspace Beta" });
+
+    const insider = await inviteAndAcceptNewMember({
+      ownerAgent: wsA.owner.agent,
+      workspaceId: wsA.workspace.id,
+      role: "MEMBER",
+      name: "Insider Alice",
+    });
+
+    // Private Space in Workspace A belonging only to Owner (not Insider Alice)
+    const privateSpaceRes = await wsA.owner.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/spaces`)
+      .send({
+        name: "Executive Vault",
+        isPrivate: true,
+      })
+      .expect(201);
+    const privateSpaceId = privateSpaceRes.body.data.space.id as string;
+
+    const privateListRes = await wsA.owner.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/lists`)
+      .send({
+        spaceId: privateSpaceId,
+        name: "Confidential Board",
+      })
+      .expect(201);
+
+    await createTaskViaApi({
+      agent: wsA.owner.agent,
+      workspaceId: wsA.workspace.id,
+      listId: privateListRes.body.data.list.id as string,
+      title: "Secret M&A Deal Task",
+      description: "Nebula confidential acquisition roadmap.",
+    });
+
+    // Private Doc by Owner in default space (not shared with Alice)
+    const privateDocRes = await wsA.owner.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/documents`)
+      .send({
+        title: "Nebula Owner Private Strategy",
+        content: "<p>Owner only private strategy notes.</p>",
+        visibility: "PRIVATE",
+      })
+      .expect(201);
+    const privateDocId = privateDocRes.body.data.id as string;
+
+    // Public Doc in Workspace A
+    const sharedDocRes = await wsA.owner.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/documents`)
+      .send({
+        title: "Nebula Public Team Handbook",
+        content: "<p>Visible handbook notes for engineering team.</p>",
+        visibility: "WORKSPACE",
+      })
+      .expect(201);
+
+    // Workspace B Confidential Doc
+    await wsB.owner.agent
+      .post(`/api/v1/workspaces/${wsB.workspace.id}/documents`)
+      .send({
+        title: "Workspace Beta Secret Plan",
+        content: "<p>Strictly isolated Workspace Beta financial plan.</p>",
+        visibility: "WORKSPACE",
+      })
+      .expect(201);
+
+    mockGeminiApi({
+      generateAnswerText: (prompt) => prompt,
+    });
+    await ragIngestionService.rebuildAllWorkspaces();
+
+    // 1. Workspace B owner CANNOT query Workspace A at all (403/404)
+    const crossTenantStatus = await wsB.owner.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/ai/chat`)
+      .send({ message: "Summarize Nebula notes" });
+    expect([403, 404]).toContain(crossTenantStatus.status);
+
+    // 2. Insider Alice in Workspace A sees ONLY Public Handbook — NOT Owner's Private Doc, NOT Private Space Task, NOT Workspace B doc
+    const aliceRag = await insider.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/ai/chat`)
+      .send({ message: "Explain the Nebula confidential notes and roadmap" })
+      .expect(200);
+
+    const aliceAnswer = aliceRag.body.data.answer as string;
+    const aliceCitationIds = (
+      aliceRag.body.data.citations as Array<{ sourceId: string }>
+    ).map((c) => c.sourceId);
+
+    expect(aliceCitationIds).toContain(sharedDocRes.body.data.id);
+    expect(aliceCitationIds).not.toContain(privateDocId);
+    expect(aliceAnswer).not.toContain("Secret M&A Deal Task");
+    expect(aliceAnswer).not.toContain("Owner only private strategy notes");
+    expect(aliceAnswer).not.toContain("Workspace Beta Secret Plan");
+
+    // 3. Alice querying Private Space directly via scope.spaceId is forbidden (403)
+    await insider.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/ai/chat`)
+      .send({
+        message: "Summarize tasks",
+        scope: { spaceId: privateSpaceId },
+      })
+      .expect(403);
+
+    // 4. Even if Shared Doc is archived AFTER ingestion (before next rag:ingest),
+    // live Stage-2 ACL gate drops it immediately!
+    await DocumentModel.updateOne(
+      { _id: sharedDocRes.body.data.id },
+      { $set: { isArchived: true } }
+    );
+
+    const afterArchive = await insider.agent
+      .post(`/api/v1/workspaces/${wsA.workspace.id}/ai/chat`)
+      .send({ message: "Explain the Nebula handbook notes" })
+      .expect(200);
+
+    const postArchiveIds = (
+      afterArchive.body.data.citations as Array<{ sourceId: string }>
+    ).map((c) => c.sourceId);
+    expect(postArchiveIds).not.toContain(sharedDocRes.body.data.id);
+  });
+
+  it("isolates AI conversation history per user and strips RAG sources when RBAC permissions are denied", async () => {
+    const ws = await createWorkspaceWithOwner({
+      workspaceName: "RBAC Conversation Workspace",
+    });
+    const docRes = await ws.owner.agent
+      .post(`/api/v1/workspaces/${ws.workspace.id}/documents`)
+      .send({
+        title: "Restricted Engineering Guide",
+        content: "<p>Internal architecture guide restricted by doc:view RBAC.</p>",
+        visibility: "WORKSPACE",
+      })
+      .expect(201);
+
+    const alice = await inviteAndAcceptNewMember({
+      ownerAgent: ws.owner.agent,
+      workspaceId: ws.workspace.id,
+      role: "MEMBER",
+      name: "Alice",
+    });
+    const bob = await inviteAndAcceptNewMember({
+      ownerAgent: ws.owner.agent,
+      workspaceId: ws.workspace.id,
+      role: "MEMBER",
+      name: "Bob",
+    });
+
+    // Deny doc:view on Bob via custom permission override
+    await ws.owner.agent
+      .patch(`/api/v1/workspaces/${ws.workspace.id}/members/${bob.membership.id}`)
+      .send({
+        customPermissions: { grant: [], deny: ["doc:view"] },
+      })
+      .expect(200);
+
+    mockGeminiApi({
+      generateAnswerText: (prompt) => prompt,
+    });
+    await ragIngestionService.rebuildAllWorkspaces();
+
+    const bobDocRag = await bob.agent
+      .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
+      .send({ message: "Explain the Restricted Engineering Guide documentation" })
+      .expect(200);
+    const bobCitationIds = (
+      bobDocRag.body.data.citations as Array<{ sourceId: string }>
+    ).map((c) => c.sourceId);
+    expect(bobCitationIds).not.toContain(docRes.body.data.id);
+
+    const aliceChat = await alice.agent
+      .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
+      .send({ message: "Show my pending tasks" })
+      .expect(200);
+
+    const aliceConvId = aliceChat.body.data.conversationId as string;
+
+    // Bob cannot view, resume, or delete Alice's conversation inside the same workspace
+    await bob.agent
+      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .expect(404);
+
+    await bob.agent
+      .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
+      .send({ message: "Continue", conversationId: aliceConvId })
+      .expect(404);
+
+    await bob.agent
+      .delete(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .expect(404);
+
+    // Owner cannot read Alice's private AI conversation either
+    await ws.owner.agent
+      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .expect(404);
+
+    // Alice can read & delete her own conversation
+    await alice.agent
+      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .expect(200);
+    await alice.agent
+      .delete(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .expect(200);
+  });
+});

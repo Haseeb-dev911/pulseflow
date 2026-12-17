@@ -14,7 +14,8 @@
     "lint": "eslint --no-error-on-unmatched-pattern src tests scripts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "rag:ingest": "tsx src/rag/cli/ingest.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

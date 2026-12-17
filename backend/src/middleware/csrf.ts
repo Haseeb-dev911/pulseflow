@@ -48,6 +48,10 @@ function isCsrfExempt(req: Request): boolean {
     return true;
   }
 
+  if (!hasAuthToken && normalizedPath === "/api/v1/ai/guest/chat") {
+    return true;
+  }
+
   if (
     !hasAuthToken &&
     normalizedPath === "/api/v1/invitations/decline" &&

@@ -24,6 +24,7 @@ const envSchema = z
     CLIENT_URL: z.string().url().default("http://localhost:3000"),
     ALLOWED_ORIGINS: z.string().optional().default(""),
     MONGODB_URI: z.string().optional().default(""),
+    MONGODB_DB_NAME: z.string().optional().default("pulseflow"),
 
     JWT_ACCESS_SECRET: z.string().optional().default(""),
     JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
@@ -64,6 +65,22 @@ const envSchema = z
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(20),
     RATE_LIMIT_INVITE_MAX: z.coerce.number().int().positive().default(30),
     RATE_LIMIT_UPLOAD_MAX: z.coerce.number().int().positive().default(30),
+
+    GEMINI_API_KEY: z.string().optional().default(""),
+    GEMINI_MODEL: z.string().optional().default("gemini-2.5-flash"),
+    GEMINI_EMBEDDING_MODEL: z
+      .string()
+      .optional()
+      .default("gemini-embedding-001"),
+    GEMINI_EMBEDDING_DIMENSIONS: z.preprocess(
+      (val) => (val === "" || val === undefined ? undefined : val),
+      z.coerce.number().int().min(128).max(3072).default(768)
+    ),
+    ATLAS_VECTOR_INDEX_NAME: z.string().optional().default("rag_vector_index"),
+    RAG_VECTOR_COLLECTION: z
+      .string()
+      .optional()
+      .default("ai_knowledge_chunks"),
   })
   .transform((raw, ctx) => {
     const isTestEnv = raw.NODE_ENV === "test";
@@ -107,6 +124,7 @@ const envSchema = z
     return {
       ...raw,
       MONGODB_URI: raw.MONGODB_URI.trim(),
+      MONGODB_DB_NAME: raw.MONGODB_DB_NAME.trim() || "pulseflow",
       JWT_ACCESS_SECRET: jwtAccessSecret,
       JWT_REFRESH_SECRET: jwtRefreshSecret,
       COOKIE_SECRET: cookieSecret,
@@ -121,6 +139,14 @@ const envSchema = z
       CLOUDINARY_CLOUD_NAME: raw.CLOUDINARY_CLOUD_NAME.trim(),
       CLOUDINARY_API_KEY: raw.CLOUDINARY_API_KEY.trim(),
       CLOUDINARY_API_SECRET: raw.CLOUDINARY_API_SECRET.trim(),
+      GEMINI_API_KEY: raw.GEMINI_API_KEY.trim(),
+      GEMINI_MODEL: raw.GEMINI_MODEL.trim() || "gemini-2.5-flash",
+      GEMINI_EMBEDDING_MODEL:
+        raw.GEMINI_EMBEDDING_MODEL.trim() || "gemini-embedding-001",
+      ATLAS_VECTOR_INDEX_NAME:
+        raw.ATLAS_VECTOR_INDEX_NAME.trim() || "rag_vector_index",
+      RAG_VECTOR_COLLECTION:
+        raw.RAG_VECTOR_COLLECTION.trim() || "ai_knowledge_chunks",
     };
   });
 

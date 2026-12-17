@@ -67,6 +67,12 @@ import {
   createNotification,
   markInvitationNotificationsRead,
 } from "./notifications/notification.service.js";
+import {
+  RagChunkModel,
+  RagConversationModel,
+  guestRagRouter,
+  ragRouter,
+} from "../rag/index.js";
 import { searchRouter } from "./search/search.routes.js";
 import { toRecurringTaskSeriesDto } from "./recurring-tasks/recurring-series.model.js";
 import { recurringSeriesRepository } from "./recurring-tasks/recurring-series.repository.js";
@@ -410,5 +416,11 @@ apiV1Router.use("/public/forms", publicFormsRouter);
 apiV1Router.use("/workspaces/:workspaceId/whiteboards", whiteboardsRouter);
 apiV1Router.use("/workspaces/:workspaceId/automations", automationsRouter);
 apiV1Router.use("/workspaces/:workspaceId/search", searchRouter);
+apiV1Router.use("/ai", guestRagRouter);
+apiV1Router.use("/workspaces/:workspaceId/ai", ragRouter);
+
+// Keep Mongoose models referenced so indexes are registered during app bootstrap.
+void RagChunkModel;
+void RagConversationModel;
 
 export default apiV1Router;
