@@ -1,4 +1,8 @@
+import mongoose from "mongoose";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../../src/infrastructure/logging/logger.js";
+import { AutomationExecutionModel } from "../../src/modules/automations/services/automation-execution.model.js";
+import { domainEventBus } from "../../src/modules/automations/events/domain-event-bus.js";
 import { DocumentModel } from "../../src/modules/documents/document.model.js";
 import { ragIngestionService } from "../../src/rag/services/rag-ingestion.service.js";
 import {
@@ -6,10 +10,10 @@ import {
   createWorkspaceWithOwner,
   inviteAndAcceptNewMember,
 } from "../helpers/factories.js";
-import { createAgent } from "../helpers/test-client.js";
 import { mockGeminiApi } from "../helpers/mock-gemini.js";
+import { createAgent } from "../helpers/test-client.js";
 
-describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
+describe("RAG Security, Guest Isolation, Cross-Tenant, Ephemeral History & DM Privacy Tests", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -64,10 +68,6 @@ describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
       .post(`/api/v1/workspaces/${ctx.workspace.id}/ai/chat`)
       .set("X-CSRF-Token", csrfRes.body.data.csrfToken as string)
       .send({ message: "Summarize docs" })
-      .expect(401);
-
-    await guestAgent
-      .get(`/api/v1/workspaces/${ctx.workspace.id}/ai/conversations`)
       .expect(401);
   });
 
@@ -194,9 +194,9 @@ describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
     expect(postArchiveIds).not.toContain(sharedDocRes.body.data.id);
   });
 
-  it("isolates AI conversation history per user and strips RAG sources when RBAC permissions are denied", async () => {
+  it("keeps AI chatbot conversations ephemeral with zero DB persistence, enforces RBAC overrides, and does not log prompts", async () => {
     const ws = await createWorkspaceWithOwner({
-      workspaceName: "RBAC Conversation Workspace",
+      workspaceName: "Ephemeral AI Privacy Workspace",
     });
     const docRes = await ws.owner.agent
       .post(`/api/v1/workspaces/${ws.workspace.id}/documents`)
@@ -220,7 +220,6 @@ describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
       name: "Bob",
     });
 
-    // Deny doc:view on Bob via custom permission override
     await ws.owner.agent
       .patch(`/api/v1/workspaces/${ws.workspace.id}/members/${bob.membership.id}`)
       .send({
@@ -228,52 +227,166 @@ describe("RAG Security, Guest Isolation, Cross-Tenant & RBAC Tests", () => {
       })
       .expect(200);
 
+    const loggerInfoSpy = vi.spyOn(logger, "info");
+    const loggerWarnSpy = vi.spyOn(logger, "warn");
+    const loggerErrorSpy = vi.spyOn(logger, "error");
+    const consoleLogSpy = vi.spyOn(console, "log");
+    const consoleErrorSpy = vi.spyOn(console, "error");
+
     mockGeminiApi({
       generateAnswerText: (prompt) => prompt,
     });
     await ragIngestionService.rebuildAllWorkspaces();
 
+    const secretPrompt = "PRIVATE_AI_PROMPT_CANARY_99182 Show my pending tasks";
+
+    // Deny doc:view prevents document retrieval for Bob
     const bobDocRag = await bob.agent
       .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
-      .send({ message: "Explain the Restricted Engineering Guide documentation" })
+      .send({
+        message: "Explain the Restricted Engineering Guide documentation",
+        history: [{ role: "user", content: "Prior ephemeral question" }],
+      })
       .expect(200);
     const bobCitationIds = (
       bobDocRag.body.data.citations as Array<{ sourceId: string }>
     ).map((c) => c.sourceId);
     expect(bobCitationIds).not.toContain(docRes.body.data.id);
 
+    // Alice sends sensitive prompt with ephemeral history
     const aliceChat = await alice.agent
       .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
-      .send({ message: "Show my pending tasks" })
+      .send({
+        message: secretPrompt,
+        history: [
+          { role: "user", content: "Previous ephemeral turn 1" },
+          { role: "assistant", content: "Previous ephemeral reply 1" },
+        ],
+      })
       .expect(200);
 
-    const aliceConvId = aliceChat.body.data.conversationId as string;
+    expect(aliceChat.body.data.conversationId).toBeUndefined();
+    expect(aliceChat.body.data.answer).toBeTruthy();
 
-    // Bob cannot view, resume, or delete Alice's conversation inside the same workspace
-    await bob.agent
-      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
-      .expect(404);
+    // Guest sends general prompt too
+    const guestAgent = createAgent();
+    await guestAgent
+      .post("/api/v1/ai/guest/chat")
+      .send({ message: "What is PulseFlow? GUEST_PROMPT_CANARY_8821" })
+      .expect(200);
 
-    await bob.agent
-      .post(`/api/v1/workspaces/${ws.workspace.id}/ai/chat`)
-      .send({ message: "Continue", conversationId: aliceConvId })
-      .expect(404);
+    // Verify zero persistent AI conversation collections or stored prompts exist in MongoDB
+    const collections = (
+      await mongoose.connection.db!.listCollections().toArray()
+    ).map((c) => c.name);
+    expect(collections).not.toContain("rag_conversations");
+    expect(collections).not.toContain("rag_messages");
 
-    await bob.agent
-      .delete(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
-      .expect(404);
+    // Verify prompts never appeared in logger or console output
+    const allLogs = [
+      ...loggerInfoSpy.mock.calls,
+      ...loggerWarnSpy.mock.calls,
+      ...loggerErrorSpy.mock.calls,
+      ...consoleLogSpy.mock.calls,
+      ...consoleErrorSpy.mock.calls,
+    ]
+      .map((args) => JSON.stringify(args))
+      .join("\n");
 
-    // Owner cannot read Alice's private AI conversation either
-    await ws.owner.agent
-      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
-      .expect(404);
+    expect(allLogs).not.toContain("PRIVATE_AI_PROMPT_CANARY_99182");
+    expect(allLogs).not.toContain("GUEST_PROMPT_CANARY_8821");
+  });
 
-    // Alice can read & delete her own conversation
+  it("enforces direct messaging participant isolation, workspace isolation, log safety, and payloadSnapshot minimization", async () => {
+    const ws1 = await createWorkspaceWithOwner({ workspaceName: "Chat WS 1" });
+    const ws2 = await createWorkspaceWithOwner({ workspaceName: "Chat WS 2" });
+
+    const alice = await inviteAndAcceptNewMember({
+      ownerAgent: ws1.owner.agent,
+      workspaceId: ws1.workspace.id,
+      role: "MEMBER",
+      name: "Alice",
+    });
+    const bob = await inviteAndAcceptNewMember({
+      ownerAgent: ws1.owner.agent,
+      workspaceId: ws1.workspace.id,
+      role: "MEMBER",
+      name: "Bob",
+    });
+    const charlieSameWs = await inviteAndAcceptNewMember({
+      ownerAgent: ws1.owner.agent,
+      workspaceId: ws1.workspace.id,
+      role: "ADMIN",
+      name: "Admin Charlie",
+    });
+
+    const loggerInfoSpy = vi.spyOn(logger, "info");
+    const loggerWarnSpy = vi.spyOn(logger, "warn");
+    const consoleLogSpy = vi.spyOn(console, "log");
+    const consoleErrorSpy = vi.spyOn(console, "error");
+
+    const roomRes = await alice.agent
+      .post(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms/direct`)
+      .send({ targetUserId: bob.user.id })
+      .expect(201);
+    const roomId = roomRes.body.data.room.id as string;
+
+    const dmCanary = "DIRECT_DM_SECRET_7731 #urgent check payroll";
     await alice.agent
-      .get(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+      .post(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms/${roomId}/messages`)
+      .send({ content: dmCanary })
+      .expect(201);
+
+    await domainEventBus.flushAll();
+
+    // Non-participant Admin in SAME workspace cannot list or read private 1:1 DM room
+    await charlieSameWs.agent
+      .get(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms/${roomId}/messages`)
+      .expect(403);
+    const charlieRoomsRes = await charlieSameWs.agent
+      .get(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms`)
       .expect(200);
-    await alice.agent
-      .delete(`/api/v1/workspaces/${ws.workspace.id}/ai/conversations/${aliceConvId}`)
+    expect(
+      (charlieRoomsRes.body.data.rooms as Array<{ id: string }>).some(
+        (r) => r.id === roomId
+      )
+    ).toBe(false);
+
+    // Cross-workspace owner cannot read or send into ws1 chat room
+    const crossRead = await ws2.owner.agent
+      .get(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms/${roomId}/messages`);
+    expect([403, 404]).toContain(crossRead.status);
+
+    // Bob (participant) reads DM cleanly
+    const bobMessages = await bob.agent
+      .get(`/api/v1/workspaces/${ws1.workspace.id}/chat/rooms/${roomId}/messages`)
       .expect(200);
+    expect(
+      (bobMessages.body.data.messages as Array<{ content: string }>).some(
+        (m) => m.content === dmCanary
+      )
+    ).toBe(true);
+
+    // Automation execution cleared payloadSnapshot after completion so DM content isn't retained there
+    const execDocs = await AutomationExecutionModel.find({
+      workspaceId: ws1.workspace.id,
+      eventType: "chat.message_received",
+    })
+      .lean()
+      .exec();
+    for (const doc of execDocs) {
+      expect(doc.payloadSnapshot).toEqual({});
+    }
+
+    // Direct message plaintext was never written to logger or console
+    const serializedLogs = [
+      ...loggerInfoSpy.mock.calls,
+      ...loggerWarnSpy.mock.calls,
+      ...consoleLogSpy.mock.calls,
+      ...consoleErrorSpy.mock.calls,
+    ]
+      .map((args) => JSON.stringify(args))
+      .join("\n");
+    expect(serializedLogs).not.toContain("DIRECT_DM_SECRET_7731");
   });
 });

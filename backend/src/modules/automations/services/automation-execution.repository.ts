@@ -70,6 +70,7 @@ export class AutomationExecutionRepository {
         $set: {
           status: "SUCCEEDED" satisfies AutomationExecutionStatus,
           actionSummary,
+          payloadSnapshot: {},
           executedAt: new Date(),
           lockedUntil: null,
           nextRetryAt: null,
@@ -86,6 +87,7 @@ export class AutomationExecutionRepository {
         $set: {
           status: "SKIPPED_LOOP" satisfies AutomationExecutionStatus,
           actionSummary: [reason],
+          payloadSnapshot: {},
           executedAt: new Date(),
           lockedUntil: null,
           nextRetryAt: null,

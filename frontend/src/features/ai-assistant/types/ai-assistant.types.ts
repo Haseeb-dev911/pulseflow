@@ -30,27 +30,6 @@ export interface AiChatMessage {
   createdAt: string;
 }
 
-export interface AiConversationSummary {
-  id: string;
-  workspaceId: string;
-  userId: string;
-  title: string;
-  messageCount: number;
-  lastMessageAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AiConversationDetail extends AiConversationSummary {
-  messages: Array<{
-    role: "user" | "assistant";
-    content: string;
-    mode?: AiQueryMode;
-    citations?: AiCitation[];
-    createdAt: string;
-  }>;
-}
-
 export interface GuestChatResponse {
   answer: string;
   mode: "GUEST";
@@ -59,7 +38,6 @@ export interface GuestChatResponse {
 }
 
 export interface WorkspaceChatResponse {
-  conversationId: string;
   answer: string;
   mode: Exclude<AiQueryMode, "GUEST">;
   citations: AiCitation[];

@@ -13,12 +13,13 @@ The assistant answers general PulseFlow product questions for guests (from curat
 - Complete ingestion pipeline & safe staging rebuild (`npm run rag:ingest`) into `ai_knowledge_chunks`.
 - Google Gemini `EmbeddingService` (`gemini-embedding-001` @ `768` dims) and `GeminiService` (`gemini-2.5-flash`).
 - Hybrid query router combining **authorized structured MongoDB queries** and **MongoDB Atlas Vector Search** (`rag_vector_index`) with two-stage ACL verification.
-- Separate Guest (`POST /api/v1/ai/guest/chat`) and Workspace (`POST /api/v1/workspaces/:workspaceId/ai/chat`) APIs plus per-user conversation history (`rag_conversations`).
+- Separate Guest (`POST /api/v1/ai/guest/chat`) and Workspace (`POST /api/v1/workspaces/:workspaceId/ai/chat`) APIs using ephemeral session conversation context (no MongoDB persistence of chatbot prompts or responses).
 - Global draggable floating AI assistant (`GlobalAiChatbot`) across all frontend routes.
 
 ### Future Enhancements
-- Real-time automatic incremental re-indexing via `domainEventBus` listeners on Task/Document/Comment updates.
+- Automatic incremental re-indexing via `domainEventBus` listeners on Task/Document/Comment updates.
 - Server-Sent Events (SSE) token streaming if needed later.
+- External AI transmission note: chatbot prompts and grounded snippets are sent to Google's Gemini API for generation and are governed by Google's Gemini API data-handling terms.
 
 ---
 

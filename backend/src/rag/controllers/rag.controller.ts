@@ -1,10 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import {
-  getValidatedBody,
-  getValidatedParams,
-  getValidatedQuery,
-} from "../../middleware/validate.js";
-import { sendPaginated, sendSuccess } from "../../shared/utils/response.js";
+import { getValidatedBody, getValidatedParams } from "../../middleware/validate.js";
+import { sendSuccess } from "../../shared/utils/response.js";
 import type {
   ValidatedRagChatBody,
   ValidatedRagGuestChatBody,
@@ -14,16 +10,6 @@ import type { RagAclContext } from "../types/rag.types.js";
 
 interface WorkspaceParams {
   workspaceId: string;
-}
-
-interface ConversationParams {
-  workspaceId: string;
-  conversationId: string;
-}
-
-interface ListConversationsQuery {
-  page?: number;
-  limit?: number;
 }
 
 export async function ragGuestChatController(
@@ -43,6 +29,7 @@ export async function ragGuestChatController(
 /**
  * Authenticated workspace AI controller.
  * Always derives user identity and permissions from `req.user` and `req.membership`.
+ * Chatbot messages remain ephemeral and are never persisted to MongoDB.
  */
 export async function ragChatController(
   req: Request,
@@ -62,68 +49,6 @@ export async function ragChatController(
 
     const result = await ragRetrievalService.answerWorkspaceQuestion(acl, body);
     sendSuccess(res, result, "AI response generated successfully.");
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function listRagConversationsController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const { workspaceId } = getValidatedParams<WorkspaceParams>(req);
-    const query = getValidatedQuery<ListConversationsQuery>(req);
-    const { conversations, meta } = await ragRetrievalService.listConversations(
-      workspaceId,
-      req.user!.id,
-      query
-    );
-    sendPaginated(
-      res,
-      conversations,
-      meta,
-      "AI conversations retrieved successfully."
-    );
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function getRagConversationController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const { workspaceId, conversationId } =
-      getValidatedParams<ConversationParams>(req);
-    const conversation = await ragRetrievalService.getConversation(
-      workspaceId,
-      req.user!.id,
-      conversationId
-    );
-    sendSuccess(res, conversation, "AI conversation retrieved successfully.");
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function deleteRagConversationController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const { workspaceId, conversationId } =
-      getValidatedParams<ConversationParams>(req);
-    await ragRetrievalService.deleteConversation(
-      workspaceId,
-      req.user!.id,
-      conversationId
-    );
-    sendSuccess(res, { id: conversationId }, "AI conversation deleted.");
   } catch (error) {
     next(error);
   }

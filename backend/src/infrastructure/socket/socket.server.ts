@@ -205,11 +205,19 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     socket.on("chat:join", async (roomId: unknown) => {
       if (typeof roomId !== "string" || !roomId.trim()) return;
       try {
-        const isParticipant = await ChatRoomModel.exists({
+        const room = await ChatRoomModel.findOne({
           _id: roomId,
           participantIds: userId,
-        });
-        if (isParticipant) {
+        })
+          .select({ workspaceId: 1 })
+          .lean()
+          .exec();
+        if (!room) return;
+        const membership = await membershipRepository.findActiveMembership(
+          room.workspaceId.toString(),
+          userId
+        );
+        if (membership) {
           await socket.join(chatRoomChannel(roomId));
         }
       } catch (err) {
@@ -236,9 +244,15 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             _id: payload.roomId,
             participantIds: userId,
           })
+            .select({ workspaceId: 1 })
             .lean()
             .exec();
           if (!room) return;
+          const membership = await membershipRepository.findActiveMembership(
+            room.workspaceId.toString(),
+            userId
+          );
+          if (!membership) return;
           socket.to(chatRoomChannel(payload.roomId)).emit("chat:typing", {
             roomId: payload.roomId,
             userId,
@@ -266,6 +280,15 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             return;
           }
 
+          const membership = await membershipRepository.findActiveMembership(
+            payload.workspaceId,
+            userId
+          );
+          if (!membership || !hasPermission(membership, "workspace:view")) {
+            ack?.({ success: false, message: "Permission denied." });
+            return;
+          }
+
           const result = await chatService.sendMessage(
             payload.workspaceId,
             payload.roomId,
@@ -274,7 +297,19 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           );
           ack?.({ success: true, data: result });
         } catch (err) {
-          console.error("[SOCKET CHAT ERROR]", err);
+          logger.warn(
+            {
+              userId,
+              workspaceId:
+                typeof payload?.workspaceId === "string"
+                  ? payload.workspaceId
+                  : undefined,
+              roomId:
+                typeof payload?.roomId === "string" ? payload.roomId : undefined,
+              err: err instanceof Error ? err.message : String(err),
+            },
+            "Socket chat:send failed"
+          );
           ack?.({
             success: false,
             message:

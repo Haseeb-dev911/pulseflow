@@ -4,7 +4,7 @@
  * Implements Google Gemini embeddings (`gemini-embedding-001`), MongoDB Atlas
  * Vector Search storage/retrieval (`ai_knowledge_chunks`), authorized structured queries,
  * Gemini grounded generation (`gemini-2.5-flash`), CLI ingestion (`npm run rag:ingest`),
- * and guest/authenticated API routes.
+ * and ephemeral guest/authenticated AI chat APIs.
  *
  * Documentation: `backend/PROJECT_DOCS/RAG/README.md`
  */
@@ -15,7 +15,6 @@ export * from "./prompts/system-prompts.js";
 export * from "./repositories/rag-vector.repository.js";
 export * from "./routes/rag.routes.js";
 export * from "./schemas/rag-chunk.schema.js";
-export * from "./schemas/rag-conversation.schema.js";
 export * from "./services/embedding.service.js";
 export * from "./services/gemini.service.js";
 export * from "./services/rag-ingestion.service.js";

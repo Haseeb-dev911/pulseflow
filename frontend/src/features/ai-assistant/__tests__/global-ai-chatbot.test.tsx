@@ -256,7 +256,6 @@ describe("GlobalAiChatbot & Draggable Floating Positioning", () => {
     const workspaceSpy = vi
       .spyOn(aiService, "sendWorkspaceAiMessage")
       .mockResolvedValueOnce({
-        conversationId: "conv-1",
         answer: "You have 1 pending urgent task [1].",
         mode: "STRUCTURED",
         model: "gemini-2.5-flash",
@@ -293,7 +292,7 @@ describe("GlobalAiChatbot & Draggable Floating Positioning", () => {
 
     expect(workspaceSpy).toHaveBeenCalledWith("ws-123", {
       message: "Show my pending tasks",
-      conversationId: undefined,
+      history: [],
     });
     expect(screen.getByText("Live Workspace Data")).toBeInTheDocument();
     const citationLink = screen.getByRole("link", {

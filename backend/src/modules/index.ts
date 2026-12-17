@@ -69,9 +69,9 @@ import {
 } from "./notifications/notification.service.js";
 import {
   RagChunkModel,
-  RagConversationModel,
   guestRagRouter,
   ragRouter,
+  ragVectorRepository,
 } from "../rag/index.js";
 import { searchRouter } from "./search/search.routes.js";
 import { toRecurringTaskSeriesDto } from "./recurring-tasks/recurring-series.model.js";
@@ -336,6 +336,7 @@ export function ensureModulesInitialized(): void {
         recurringSeriesRepository.deleteAllInWorkspace(workspaceId, session),
         templateRepository.deleteAllInWorkspace(workspaceId, session),
         cleanupWorkspaceAutomations(workspaceId),
+        ragVectorRepository.deleteByWorkspace(workspaceId),
         TeamModel.deleteMany({ workspaceId }, opts).exec(),
       ]);
     },
@@ -419,8 +420,7 @@ apiV1Router.use("/workspaces/:workspaceId/search", searchRouter);
 apiV1Router.use("/ai", guestRagRouter);
 apiV1Router.use("/workspaces/:workspaceId/ai", ragRouter);
 
-// Keep Mongoose models referenced so indexes are registered during app bootstrap.
+// Keep Mongoose model referenced so indexes are registered during app bootstrap.
 void RagChunkModel;
-void RagConversationModel;
 
 export default apiV1Router;

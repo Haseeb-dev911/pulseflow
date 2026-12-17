@@ -85,7 +85,7 @@ export interface RagConversationTurn {
 
 export interface RagChatRequest {
   message: string;
-  conversationId?: string;
+  history?: RagConversationTurn[];
   scope?: RagQueryScope;
 }
 
@@ -101,7 +101,6 @@ export interface RagTokenUsage {
 }
 
 export interface RagChatResponse {
-  conversationId: string;
   answer: string;
   mode: RagQueryMode;
   citations: RagCitation[];

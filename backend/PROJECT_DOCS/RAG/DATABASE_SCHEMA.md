@@ -27,37 +27,10 @@ All existing entities live in MongoDB via Mongoose models and enforce tenant iso
 
 ---
 
-## 2. Planned RAG Collections (`Planned — Not Created Yet`)
+## 2. Chatbot Privacy & No Persistent History Collection
 
-No duplicate task, doc, or goal collections will be created. Instead, a dedicated vector index collection stores chunked text embeddings referencing canonical PulseFlow `_id`s.
-
-### Collection: `ai_knowledge_chunks` (`RAG_VECTOR_COLLECTION`)
-Documented as a TypeScript contract in `backend/src/rag/schemas/rag-chunk.schema.ts`:
-
-```ts
-{
-  _id: ObjectId,
-  workspaceId: ObjectId,        // Required tenant isolation key
-  sourceType: "TASK" | "DOCUMENT" | "DOC_COMMENT" | "TASK_COMMENT" | "GOAL" | "SPACE" | "WHITEBOARD",
-  sourceId: ObjectId,           // Canonical entity _id in PulseFlow collection
-  parentSourceId?: ObjectId,    // e.g., taskId for comment/subtask, docId for doc_comment
-  spaceId?: ObjectId | null,    // Copy for Atlas pre-filtering; verified live at query time
-  visibility: "WORKSPACE" | "PRIVATE" | "TEAM",
-  isArchived: boolean,          // Synced so Atlas pre-filter drops archived chunks fast
-  chunkIndex: number,           // 0..N chunk offset within entity
-  title: string,                // Entity title / task key prefix for citation & BM25 context
-  content: string,              // Cleaned plain text chunk (bounded token/char budget)
-  contentHash: string,          // SHA-256 hash of chunk input to skip redundant re-embeddings
-  embedding: number[],          // Dense vector from GEMINI_EMBEDDING_MODEL (length = GEMINI_EMBEDDING_DIMENSIONS)
-  embeddingModel: string,       // Recorded model ID to detect stale vectors on model upgrades
-  sourceUpdatedAt: Date,        // Source entity updatedAt for freshness checks
-  createdAt: Date,
-  updatedAt: Date
-}
-```
-
-### Planned Supporting Collections (Optional Phase 8)
-- `rag_conversations` & `rag_messages`: Store user-scoped AI conversation threads (`workspaceId`, `userId`, `title`, `messages[]` or bounded per-message docs with `citations[]`). Strictly isolated to `(workspaceId, userId)` so one user cannot read another user's AI chat history.
+- PulseFlow keeps both Guest and Authenticated AI chatbot conversations **ephemeral**: recent turns are held in client session state only (`history` passed in request) and are **never** saved to MongoDB collections.
+- Deleting a workspace purges all indexed vector chunks from `ai_knowledge_chunks` via `cleanupWorkspaceResources` in `backend/src/modules/index.ts`.
 
 ---
 

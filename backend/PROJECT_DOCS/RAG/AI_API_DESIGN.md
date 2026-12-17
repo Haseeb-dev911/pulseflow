@@ -32,7 +32,10 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
 ```ts
 {
   message: string;           // min 1, max 2000 chars
-  conversationId?: string;   // optional existing ObjectId owned by (workspaceId, userId)
+  history?: Array<{          // optional ephemeral turns (max 10; never persisted to DB)
+    role: "user" | "assistant";
+    content: string;
+  }>;
   scope?: {
     spaceId?: string;        // optional narrowing to a visible Space
     sourceTypes?: Array<"DOCUMENT" | "TASK" | "TASK_COMMENT" | "DOC_COMMENT" | "GOAL" | "SPACE" | "WHITEBOARD">;
@@ -45,7 +48,6 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
   success: true,
   message: "AI response generated successfully.",
   data: {
-    conversationId: string,
     answer: string,
     mode: "RAG" | "STRUCTURED" | "HYBRID",
     citations: Array<{
@@ -68,16 +70,7 @@ Ask a workspace question using query intent classification (`STRUCTURED`, `RAG`,
 }
 ```
 
-### C. `GET /api/v1/workspaces/:workspaceId/ai/conversations`
-List the authenticated user's own AI conversations inside the current workspace (`(workspaceId, userId)` scoped, paginated).
-
-### D. `GET /api/v1/workspaces/:workspaceId/ai/conversations/:conversationId`
-Fetch messages and saved citations for one conversation owned by the caller.
-
-### E. `DELETE /api/v1/workspaces/:workspaceId/ai/conversations/:conversationId`
-Delete a conversation owned by the caller.
-
-### F. Full Index Rebuild CLI (`npm run rag:ingest`)
+### C. Full Index Rebuild CLI (`npm run rag:ingest`)
 Full workspace reindexing is run from `backend/` via `npm run rag:ingest` (`src/rag/cli/ingest.ts`) rather than an unthrottled HTTP endpoint.
 
 ---
@@ -92,7 +85,8 @@ Full workspace reindexing is run from `backend/` via `npm run rag:ingest` (`src/
 
 ---
 
-## 4. Conversation History Boundaries
+## 4. Conversation Privacy & External Provider Disclosure
 
-- AI conversations belong strictly to `(workspaceId, userId)`. Even Workspace Admins/Owners should not inspect private AI chat logs of other members unless an explicit audit feature is designed separately.
-- Bound recent turn window sent to Gemini (e.g., last 6–10 turns) to avoid exceeding context limits or drifting away from freshly retrieved workspace context.
+- Chatbot prompts and responses are **ephemeral**: PulseFlow does not persist AI chat history in MongoDB for either guests or authenticated users.
+- Client apps keep turn history in session state (`history`, bounded to last 8–10 turns) and clear it on logout, workspace switch, or reset.
+- Prompts, ephemeral turns, and authorized workspace context sent during generation are transmitted to Google's Gemini API and are governed by Google's Gemini API terms and data-handling policies.

@@ -8,12 +8,6 @@ import {
 import { TaskModel } from "../../modules/tasks/task.model.js";
 import { TeamModel } from "../../modules/teams/team.model.js";
 import { hasPermission } from "../../shared/constants/rbac.js";
-import { AppError } from "../../shared/errors/app-error.js";
-import {
-  buildPaginationMeta,
-  parsePagination,
-} from "../../shared/utils/pagination.js";
-import type { PaginationMeta } from "../../shared/types/api-response.js";
 import {
   PULSEFLOW_GUEST_SYSTEM_PROMPT,
 } from "../prompts/guest-knowledge.js";
@@ -23,13 +17,6 @@ import {
   buildGuestUserPrompt,
 } from "../prompts/system-prompts.js";
 import { ragVectorRepository } from "../repositories/rag-vector.repository.js";
-import {
-  RagConversationModel,
-  toRagConversationDto,
-  toRagConversationSummaryDto,
-  type RagConversationDto,
-  type RagConversationSummaryDto,
-} from "../schemas/rag-conversation.schema.js";
 import {
   type RagAclContext,
   type RagChatRequest,
@@ -111,14 +98,10 @@ function toSnippet(content: string): string {
   return cleaned.length > 220 ? `${cleaned.slice(0, 217)}...` : cleaned;
 }
 
-function toConversationTitle(message: string): string {
-  const cleaned = message.replace(/\s+/g, " ").trim();
-  return cleaned.length > 80 ? `${cleaned.slice(0, 77)}...` : cleaned;
-}
-
 /**
  * Permission-aware RAG retrieval and Gemini orchestration service.
- * Enforces hard tenant separation between guest public help and workspace-scoped queries.
+ * Conversation turns remain ephemeral (supplied via request history and never stored in MongoDB)
+ * to minimize retention of user prompts and workspace answers.
  */
 export class RagRetrievalService {
   async retrieveAuthorizedChunks(
@@ -349,18 +332,6 @@ export class RagRetrievalService {
     acl: RagAclContext,
     request: RagChatRequest
   ): Promise<RagChatResponse> {
-    let conversation = null;
-    if (request.conversationId) {
-      conversation = await RagConversationModel.findOne({
-        _id: request.conversationId,
-        workspaceId: acl.workspaceId,
-        userId: acl.userId,
-      }).exec();
-      if (!conversation) {
-        throw AppError.notFound("AI conversation not found.");
-      }
-    }
-
     const mode = classifyQueryIntent(request.message);
     let structuredSummary = "";
     let structuredCitations: RagCitation[] = [];
@@ -380,20 +351,13 @@ export class RagRetrievalService {
       try {
         retrievedChunks = await this.retrieveAuthorizedChunks(acl, request);
       } catch (err) {
-        // If semantic search fails during a HYBRID query where structured answers already succeeded,
-        // avoid blocking deterministic metrics unnecessarily; for pure RAG propagate failures cleanly.
         if (mode === "RAG" || !structuredSummary) {
           throw err;
         }
       }
     }
 
-    const history: RagConversationTurn[] = (conversation?.messages ?? [])
-      .slice(-8)
-      .map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
+    const history: RagConversationTurn[] = (request.history ?? []).slice(-8);
 
     const userPrompt = buildGroundedUserPrompt({
       userQuestion: request.message,
@@ -421,44 +385,7 @@ export class RagRetrievalService {
     const citations =
       vectorCitations.length > 0 ? vectorCitations : structuredCitations;
 
-    const now = new Date();
-    if (!conversation) {
-      conversation = await RagConversationModel.create({
-        workspaceId: acl.workspaceId,
-        userId: acl.userId,
-        title: toConversationTitle(request.message),
-        messages: [
-          { role: "user", content: request.message, createdAt: now },
-          {
-            role: "assistant",
-            content: geminiResult.text,
-            mode,
-            citations,
-            createdAt: now,
-          },
-        ],
-        lastMessageAt: now,
-      });
-    } else {
-      const nextMessages = [
-        ...conversation.messages,
-        { role: "user" as const, content: request.message, createdAt: now },
-        {
-          role: "assistant" as const,
-          content: geminiResult.text,
-          mode,
-          citations,
-          createdAt: now,
-        },
-      ].slice(-100);
-
-      conversation.messages = nextMessages;
-      conversation.lastMessageAt = now;
-      await conversation.save();
-    }
-
     return {
-      conversationId: conversation._id.toString(),
       answer: geminiResult.text,
       mode,
       citations,
@@ -498,63 +425,6 @@ export class RagRetrievalService {
       requiresLoginHint: false,
       usage: geminiResult.usage,
     };
-  }
-
-  async listConversations(
-    workspaceId: string,
-    userId: string,
-    query: { page?: number; limit?: number }
-  ): Promise<{ conversations: RagConversationSummaryDto[]; meta: PaginationMeta }> {
-    const { page, limit, skip } = parsePagination(query, 15, 50);
-    const filter = { workspaceId, userId };
-
-    const [docs, total] = await Promise.all([
-      RagConversationModel.find(filter)
-        .sort({ lastMessageAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .exec(),
-      RagConversationModel.countDocuments(filter).exec(),
-    ]);
-
-    return {
-      conversations: docs.map((d) => toRagConversationSummaryDto(d)),
-      meta: buildPaginationMeta(page, limit, total),
-    };
-  }
-
-  async getConversation(
-    workspaceId: string,
-    userId: string,
-    conversationId: string
-  ): Promise<RagConversationDto> {
-    const doc = await RagConversationModel.findOne({
-      _id: conversationId,
-      workspaceId,
-      userId,
-    }).exec();
-
-    if (!doc) {
-      throw AppError.notFound("AI conversation not found.");
-    }
-
-    return toRagConversationDto(doc);
-  }
-
-  async deleteConversation(
-    workspaceId: string,
-    userId: string,
-    conversationId: string
-  ): Promise<void> {
-    const deleted = await RagConversationModel.findOneAndDelete({
-      _id: conversationId,
-      workspaceId,
-      userId,
-    }).exec();
-
-    if (!deleted) {
-      throw AppError.notFound("AI conversation not found.");
-    }
   }
 }
 

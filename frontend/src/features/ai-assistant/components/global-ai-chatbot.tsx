@@ -4,16 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Bot,
-  ChevronDown,
   FileText,
   GripHorizontal,
-  History,
   Loader2,
   Lock,
   MessageSquarePlus,
   Send,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -23,10 +20,7 @@ import { useWorkspaceStore } from "@/features/workspace/store/workspace-store";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import * as aiService from "../services/ai-assistant-service";
-import type {
-  AiChatMessage,
-  AiConversationSummary,
-} from "../types/ai-assistant.types";
+import type { AiChatMessage } from "../types/ai-assistant.types";
 import {
   FLOATING_BUTTON_SIZE,
   clampButtonPosition,
@@ -151,17 +145,9 @@ function ChatbotPanelSession({
   panelCoords,
   onClose,
 }: ChatbotPanelSessionProps) {
-  const [showHistory, setShowHistory] = React.useState(false);
   const [messages, setMessages] = React.useState<AiChatMessage[]>([]);
-  const [conversationId, setConversationId] = React.useState<string | null>(
-    null
-  );
-  const [conversations, setConversations] = React.useState<
-    AiConversationSummary[]
-  >([]);
   const [inputValue, setInputValue] = React.useState("");
   const [isSending, setIsSending] = React.useState(false);
-  const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [lastFailedText, setLastFailedText] = React.useState<string | null>(
     null
@@ -181,83 +167,8 @@ function ChatbotPanelSession({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const loadConversations = async () => {
-    if (!isWorkspaceMode || !activeWorkspace) return;
-    setIsLoadingHistory(true);
-    try {
-      const { conversations: items } = await aiService.listAiConversations(
-        activeWorkspace.id
-      );
-      setConversations(items);
-    } catch {
-      // Fail softly on history load
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  };
-
-  const handleToggleHistory = () => {
-    const next = !showHistory;
-    setShowHistory(next);
-    if (next && isWorkspaceMode) {
-      void loadConversations();
-    }
-  };
-
-  const handleSelectConversation = async (selectedId: string) => {
-    if (!activeWorkspace) return;
-    setIsLoadingHistory(true);
-    setErrorMessage(null);
-    try {
-      const detail = await aiService.getAiConversation(
-        activeWorkspace.id,
-        selectedId
-      );
-      setConversationId(detail.id);
-      setMessages(
-        detail.messages.map((m, idx) => ({
-          id: `${detail.id}-${idx}`,
-          role: m.role,
-          content: m.content,
-          mode: m.mode,
-          citations: m.citations,
-          createdAt: m.createdAt,
-        }))
-      );
-      setShowHistory(false);
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? err.message
-          : "Could not load conversation history.";
-      setErrorMessage(msg);
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  };
-
-  const handleDeleteConversation = async (
-    e: React.MouseEvent,
-    targetId: string
-  ) => {
-    e.stopPropagation();
-    if (!activeWorkspace) return;
-    try {
-      await aiService.deleteAiConversation(activeWorkspace.id, targetId);
-      setConversations((prev) => prev.filter((c) => c.id !== targetId));
-      if (conversationId === targetId) {
-        setConversationId(null);
-        setMessages([]);
-      }
-    } catch {
-      setErrorMessage("Could not delete that conversation.");
-    }
-  };
-
-  const handleStartNewConversation = () => {
-    setConversationId(null);
+  const handleClearConversation = () => {
     setMessages([]);
-    setShowHistory(false);
     setErrorMessage(null);
     setLastFailedText(null);
     textareaRef.current?.focus();
@@ -282,16 +193,14 @@ function ChatbotPanelSession({
     setErrorMessage(null);
     setLastFailedText(null);
     setIsSending(true);
-    setShowHistory(false);
 
     try {
       if (isWorkspaceMode && activeWorkspace) {
         const res = await aiService.sendWorkspaceAiMessage(activeWorkspace.id, {
           message: text,
-          conversationId: conversationId ?? undefined,
+          history: previousHistory,
         });
 
-        setConversationId(res.conversationId);
         setMessages((prev) => [
           ...prev,
           createLocalMessage({
@@ -394,25 +303,13 @@ function ChatbotPanelSession({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {isWorkspaceMode ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Conversation history"
-              title="Conversation history"
-              onClick={handleToggleHistory}
-            >
-              <History className="size-4" />
-            </Button>
-          ) : null}
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             aria-label="New chat"
             title="New chat"
-            onClick={handleStartNewConversation}
+            onClick={handleClearConversation}
           >
             <MessageSquarePlus className="size-4" />
           </Button>
@@ -452,227 +349,154 @@ function ChatbotPanelSession({
         </div>
       ) : null}
 
-      {/* Conversation History Drawer */}
-      {showHistory && isWorkspaceMode ? (
-        <div className="flex-1 overflow-y-auto p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Recent Chats
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowHistory(false)}
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-            >
-              <ChevronDown className="size-3.5 rotate-90" />
-              Back
-            </button>
-          </div>
-          {isLoadingHistory ? (
-            <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              Loading history...
+      {/* Ephemeral Messages Viewport */}
+      <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
+        {messages.length === 0 ? (
+          <div
+            data-testid="ai-empty-state"
+            className="flex h-full flex-col justify-center space-y-4 py-4 text-center"
+          >
+            <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <Bot className="size-6" />
             </div>
-          ) : conversations.length === 0 ? (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              No saved AI chats in this workspace yet.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {conversations.map((conv) => (
-                <li key={conv.id}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => void handleSelectConversation(conv.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        void handleSelectConversation(conv.id);
-                      }
-                    }}
-                    className={cn(
-                      "flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/70",
-                      conversationId === conv.id
-                        ? "border-primary/40 bg-primary/5"
-                        : "border-border"
-                    )}
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-foreground">
-                        {conv.title}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {conv.messageCount} messages
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Delete conversation"
-                      onClick={(e) =>
-                        void handleDeleteConversation(e, conv.id)
-                      }
-                    >
-                      <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
-                    </Button>
-                  </div>
-                </li>
+            <div className="space-y-1 px-2">
+              <h3 className="font-heading text-sm font-semibold">
+                {isWorkspaceMode
+                  ? `Ask about ${activeWorkspace?.name ?? "your workspace"}`
+                  : "Ask PulseFlow AI"}
+              </h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {isWorkspaceMode
+                  ? "Ask about your pending or overdue tasks, goals, or search docs and comments you have permission to view."
+                  : "Ask how PulseFlow works—Spaces, Lists, Kanban, Docs, Templates, RBAC permissions, and more."}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5 px-1">
+              {suggestions.map((promptText) => (
+                <button
+                  key={promptText}
+                  type="button"
+                  onClick={() => void sendMessage(promptText)}
+                  className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5"
+                >
+                  {promptText}
+                </button>
               ))}
-            </ul>
-          )}
-        </div>
-      ) : (
-        /* Messages Viewport */
-        <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
-          {messages.length === 0 ? (
-            <div
-              data-testid="ai-empty-state"
-              className="flex h-full flex-col justify-center space-y-4 py-4 text-center"
-            >
-              <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <Bot className="size-6" />
-              </div>
-              <div className="space-y-1 px-2">
-                <h3 className="font-heading text-sm font-semibold">
-                  {isWorkspaceMode
-                    ? `Ask about ${activeWorkspace?.name ?? "your workspace"}`
-                    : "Ask PulseFlow AI"}
-                </h3>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {isWorkspaceMode
-                    ? "Ask about your pending or overdue tasks, goals, or search docs and comments you have permission to view."
-                    : "Ask how PulseFlow works—Spaces, Lists, Kanban, Docs, Templates, RBAC permissions, and more."}
-                </p>
-              </div>
-              <div className="flex flex-col gap-1.5 px-1">
-                {suggestions.map((promptText) => (
-                  <button
-                    key={promptText}
-                    type="button"
-                    onClick={() => void sendMessage(promptText)}
-                    className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5"
-                  >
-                    {promptText}
-                  </button>
-                ))}
-              </div>
             </div>
-          ) : (
-            messages.map((msg) => {
-              const isUser = msg.role === "user";
-              const modeLabel = getModeLabel(msg.mode);
-              return (
+          </div>
+        ) : (
+          messages.map((msg) => {
+            const isUser = msg.role === "user";
+            const modeLabel = getModeLabel(msg.mode);
+            return (
+              <div
+                key={msg.id}
+                className={cn(
+                  "flex flex-col gap-1",
+                  isUser ? "items-end" : "items-start"
+                )}
+              >
+                {!isUser && modeLabel ? (
+                  <Badge
+                    variant="secondary"
+                    className="h-4 px-1.5 text-[10px] font-medium text-muted-foreground"
+                  >
+                    {modeLabel}
+                  </Badge>
+                ) : null}
+
                 <div
-                  key={msg.id}
                   className={cn(
-                    "flex flex-col gap-1",
-                    isUser ? "items-end" : "items-start"
+                    "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap",
+                    isUser
+                      ? "rounded-br-sm bg-primary text-primary-foreground"
+                      : "rounded-bl-sm border border-border bg-muted/50 text-foreground"
                   )}
                 >
-                  {!isUser && modeLabel ? (
-                    <Badge
-                      variant="secondary"
-                      className="h-4 px-1.5 text-[10px] font-medium text-muted-foreground"
-                    >
-                      {modeLabel}
-                    </Badge>
+                  {msg.content}
+
+                  {msg.requiresLoginHint && !isAuthenticated ? (
+                    <div className="mt-2.5 border-t border-border/70 pt-2">
+                      <Link
+                        href="/login"
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                      >
+                        Sign in to PulseFlow
+                      </Link>
+                    </div>
                   ) : null}
 
-                  <div
-                    className={cn(
-                      "max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap",
-                      isUser
-                        ? "rounded-br-sm bg-primary text-primary-foreground"
-                        : "rounded-bl-sm border border-border bg-muted/50 text-foreground"
-                    )}
-                  >
-                    {msg.content}
-
-                    {msg.requiresLoginHint && !isAuthenticated ? (
-                      <div className="mt-2.5 border-t border-border/70 pt-2">
-                        <Link
-                          href="/login"
-                          onClick={onClose}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-                        >
-                          Sign in to PulseFlow
-                        </Link>
-                      </div>
-                    ) : null}
-
-                    {msg.citations && msg.citations.length > 0 ? (
-                      <div className="mt-2.5 space-y-1 border-t border-border/70 pt-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          Sources
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {msg.citations.slice(0, 5).map((citation) =>
-                            citation.href ? (
-                              <Link
-                                key={`${citation.sourceType}-${citation.sourceId}-${citation.index}`}
-                                href={citation.href}
-                                onClick={onClose}
-                                className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
-                              >
-                                <FileText className="size-3 shrink-0 text-primary" />
-                                <span className="truncate">
-                                  [{citation.index}] {citation.title}
-                                </span>
-                              </Link>
-                            ) : (
-                              <span
-                                key={`${citation.sourceType}-${citation.sourceId}-${citation.index}`}
-                                className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground"
-                              >
+                  {msg.citations && msg.citations.length > 0 ? (
+                    <div className="mt-2.5 space-y-1 border-t border-border/70 pt-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Sources
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.citations.slice(0, 5).map((citation) =>
+                          citation.href ? (
+                            <Link
+                              key={`${citation.sourceType}-${citation.sourceId}-${citation.index}`}
+                              href={citation.href}
+                              onClick={onClose}
+                              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                            >
+                              <FileText className="size-3 shrink-0 text-primary" />
+                              <span className="truncate">
                                 [{citation.index}] {citation.title}
                               </span>
-                            )
-                          )}
-                        </div>
+                            </Link>
+                          ) : (
+                            <span
+                              key={`${citation.sourceType}-${citation.sourceId}-${citation.index}`}
+                              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground"
+                            >
+                              [{citation.index}] {citation.title}
+                            </span>
+                          )
+                        )}
                       </div>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
-              );
-            })
-          )}
-
-          {isSending ? (
-            <div
-              data-testid="ai-loading-indicator"
-              className="flex items-center gap-2 text-xs text-muted-foreground"
-            >
-              <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-border bg-muted/50 px-3.5 py-2">
-                <Loader2 className="size-3.5 animate-spin text-primary" />
-                <span>Thinking...</span>
               </div>
-            </div>
-          ) : null}
+            );
+          })
+        )}
 
-          {errorMessage ? (
-            <div
-              role="alert"
-              data-testid="ai-error-banner"
-              className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              <span>{errorMessage}</span>
-              {lastFailedText ? (
-                <button
-                  type="button"
-                  onClick={() => void sendMessage(lastFailedText)}
-                  className="shrink-0 font-semibold underline"
-                >
-                  Retry
-                </button>
-              ) : null}
+        {isSending ? (
+          <div
+            data-testid="ai-loading-indicator"
+            className="flex items-center gap-2 text-xs text-muted-foreground"
+          >
+            <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-border bg-muted/50 px-3.5 py-2">
+              <Loader2 className="size-3.5 animate-spin text-primary" />
+              <span>Thinking...</span>
             </div>
-          ) : null}
+          </div>
+        ) : null}
 
-          <div ref={messagesEndRef} />
-        </div>
-      )}
+        {errorMessage ? (
+          <div
+            role="alert"
+            data-testid="ai-error-banner"
+            className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>{errorMessage}</span>
+            {lastFailedText ? (
+              <button
+                type="button"
+                onClick={() => void sendMessage(lastFailedText)}
+                className="shrink-0 font-semibold underline"
+              >
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div ref={messagesEndRef} />
+      </div>
 
       {/* Input Composer */}
       <form

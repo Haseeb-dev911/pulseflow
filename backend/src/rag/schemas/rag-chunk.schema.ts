@@ -256,32 +256,27 @@ export const ragScopeSchema = z
   })
   .strict();
 
-export const ragChatRequestSchema = z
-  .object({
-    message: z.string().trim().min(1, "Message is required.").max(2000),
-    conversationId: objectIdSchema.optional(),
-    scope: ragScopeSchema.optional(),
-  })
-  .strict();
-
-export const ragGuestTurnSchema = z
+export const ragTurnSchema = z
   .object({
     role: z.enum(["user", "assistant"]),
     content: z.string().trim().min(1).max(2000),
   })
   .strict();
 
-export const ragGuestChatRequestSchema = z
+export const ragChatRequestSchema = z
   .object({
-    message: z.string().trim().min(1, "Message is required.").max(1500),
-    history: z.array(ragGuestTurnSchema).max(10).optional(),
+    message: z.string().trim().min(1, "Message is required.").max(2000),
+    history: z.array(ragTurnSchema).max(10).optional(),
+    scope: ragScopeSchema.optional(),
   })
   .strict();
 
-export const ragConversationParamsSchema = z.object({
-  workspaceId: objectIdSchema,
-  conversationId: objectIdSchema,
-});
+export const ragGuestChatRequestSchema = z
+  .object({
+    message: z.string().trim().min(1, "Message is required.").max(1500),
+    history: z.array(ragTurnSchema).max(10).optional(),
+  })
+  .strict();
 
 export type ValidatedRagChatBody = z.infer<typeof ragChatRequestSchema>;
 export type ValidatedRagGuestChatBody = z.infer<typeof ragGuestChatRequestSchema>;
