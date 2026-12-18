@@ -91,7 +91,20 @@ describe("Teams & RBAC Integration", () => {
       .post(`/api/v1/workspaces/${ctx.workspace.id}/invitations`)
       .send({ email: "blocked@example.com", role: "MEMBER" })
       .expect(403);
+    // Creator/owner guard still blocks deleting another user's task, while task:delete allows MANAGER to delete own task
     await manager.agent
+      .delete(`/api/v1/workspaces/${ctx.workspace.id}/tasks/${task.id}`)
+      .expect(403);
+    const managerTask = await createTaskViaApi({
+      agent: manager.agent,
+      workspaceId: ctx.workspace.id,
+      listId: ctx.defaultListId,
+      title: "Manager Created Task",
+    });
+    await manager.agent
+      .delete(`/api/v1/workspaces/${ctx.workspace.id}/tasks/${managerTask.id}`)
+      .expect(200);
+    await ctx.owner.agent
       .delete(`/api/v1/workspaces/${ctx.workspace.id}/tasks/${task.id}`)
       .expect(200);
 

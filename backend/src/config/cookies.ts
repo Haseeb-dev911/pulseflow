@@ -17,11 +17,14 @@ export const REFRESH_TOKEN_TTL_MS = parseDurationToMs(
   7 * 24 * 60 * 60 * 1000
 );
 
+const cookieSameSite = env.COOKIE_SAME_SITE;
+const cookieSecure = isProd || cookieSameSite === "none";
+
 export function getAccessCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/",
     maxAge: ACCESS_TOKEN_TTL_MS,
   };
@@ -30,8 +33,8 @@ export function getAccessCookieOptions(): CookieOptions {
 export function getRefreshCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/api/v1/auth",
     maxAge: REFRESH_TOKEN_TTL_MS,
   };
@@ -40,8 +43,8 @@ export function getRefreshCookieOptions(): CookieOptions {
 export function getCsrfCookieOptions(): CookieOptions {
   return {
     httpOnly: false,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/",
     maxAge: REFRESH_TOKEN_TTL_MS,
   };
@@ -79,20 +82,20 @@ export function setCsrfCookie(res: Response, csrfToken: string): void {
 export function clearAuthCookies(res: Response): void {
   res.clearCookie(COOKIE_NAMES.ACCESS_TOKEN, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/",
   });
   res.clearCookie(COOKIE_NAMES.REFRESH_TOKEN, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/api/v1/auth",
   });
   res.clearCookie(COOKIE_NAMES.CSRF_TOKEN, {
     httpOnly: false,
-    sameSite: "lax",
-    secure: isProd,
+    sameSite: cookieSameSite,
+    secure: cookieSecure,
     path: "/",
   });
 }

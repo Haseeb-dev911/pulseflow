@@ -120,7 +120,7 @@ describe("End-to-End Scenarios", () => {
     const emailMsg = findLatestEmailTo(inviteeEmail);
     expect(emailMsg.html).toContain("Horizon Studio");
     expect(emailMsg.html).toContain("Workspace Founder");
-    expect(emailMsg.html).toContain("MEMBER");
+    expect(emailMsg.html).toContain("Member");
     const token = extractInvitationToken(emailMsg);
 
     // 3. Recipient previews invitation

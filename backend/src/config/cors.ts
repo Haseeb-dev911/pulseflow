@@ -6,12 +6,15 @@ export function getAllowedOrigins(): string[] {
   const origins = new Set<string>();
 
   if (env.CLIENT_URL) {
-    origins.add(env.CLIENT_URL.trim());
+    const trimmed = env.CLIENT_URL.trim().replace(/\/+$/, "");
+    if (trimmed) {
+      origins.add(trimmed);
+    }
   }
 
   if (env.ALLOWED_ORIGINS) {
     for (const entry of env.ALLOWED_ORIGINS.split(",")) {
-      const trimmed = entry.trim();
+      const trimmed = entry.trim().replace(/\/+$/, "");
       if (trimmed) {
         origins.add(trimmed);
       }

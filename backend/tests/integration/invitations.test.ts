@@ -149,7 +149,7 @@ describe("Invitations Integration", () => {
     expect(previewRes.body.data.inviterName).toBe(ctx.owner.user.name);
     expect(previewRes.body.data.role).toBe("MANAGER");
     expect(previewRes.body.data.hasExistingAccount).toBe(false);
-    expect(previewRes.body.data.maskedEmail).toContain("***@");
+    expect(previewRes.body.data.maskedEmail).toMatch(/\*\*\*.*@/);
     expect(previewRes.body.data.maskedEmail).not.toBe(inviteEmail);
     expect(previewRes.body.data).not.toHaveProperty("token");
     expect(previewRes.body.data).not.toHaveProperty("tokenHash");

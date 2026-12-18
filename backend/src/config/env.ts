@@ -31,6 +31,7 @@ const envSchema = z
     JWT_REFRESH_SECRET: z.string().optional().default(""),
     JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
     COOKIE_SECRET: z.string().optional().default(""),
+    COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).optional(),
 
     SMTP_HOST: z.string().optional().default(""),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -128,6 +129,9 @@ const envSchema = z
       JWT_ACCESS_SECRET: jwtAccessSecret,
       JWT_REFRESH_SECRET: jwtRefreshSecret,
       COOKIE_SECRET: cookieSecret,
+      COOKIE_SAME_SITE:
+        raw.COOKIE_SAME_SITE ??
+        (raw.NODE_ENV === "production" ? "none" : "lax"),
       SMTP_HOST: raw.SMTP_HOST.trim(),
       SMTP_USER: raw.SMTP_USER.trim(),
       SMTP_PASS: raw.SMTP_PASS.trim(),
